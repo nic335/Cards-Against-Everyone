@@ -115,7 +115,19 @@ function toggleLike(id, viewerId) {
   return publicCard(c, viewerId);
 }
 
+// Validates card text the same way the Workshop does. Returns { text, pick } (pick only for black cards).
+function cleanCardText(type, raw) {
+  const text = normalize(raw).replace(/_{2,}/g, '_');
+  if (!text || text.length > MAX_TEXT) throw new Error('invalid_text');
+  if (type !== 'black') return { text };
+  if (blanksIn(text) > 3) throw new Error('too_many_blanks');
+  return { text, pick: Math.min(3, Math.max(1, blanksIn(text))) };
+}
+
+const packName = (id) => (packs.get(id)?.name) || (id === 'community-fr' ? 'Cartes de la communauté' : 'Community Cards');
+
 module.exports = {
   LANGS, MAX_TEXT, listPacks, getPackCards, communityPackId, addCommunityCard, listCommunity, deleteCommunityCard, toggleLike,
+  cleanCardText, packName,
   hasPack: (id) => packs.has(id) || /^community-(en|fr)$/.test(id),
 };

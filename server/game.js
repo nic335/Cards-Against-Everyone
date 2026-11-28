@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const cards = require('./cards');
+const { RoomLibrary } = require('./library');
 
 const RANDO_ID = 'rando';
 const MAX_PLAYERS = 16;
@@ -48,7 +49,9 @@ class Room {
       blanks: 5,
       rando: false,
       redraw: true,
+      cardEditing: false,
     };
+    this.library = new RoomLibrary(this, GameError);
     this.lastActive = Date.now();
     this.timers = {};
     this.simSpeed = 'normal';
@@ -157,6 +160,7 @@ class Room {
     clearTimeout(this.timers[`bot-${playerId}`]);
     delete this.timers[`bot-${playerId}`];
     this.discardWhite(p.hand);
+    this.library.leave(playerId);
     this.players.delete(playerId);
     this.order = this.order.filter((id) => id !== playerId);
     if (this.hostId === playerId) { this.hostId = null; this.reassignHost(); }
@@ -192,7 +196,9 @@ class Room {
       blanks: clampInt(s.blanks, 0, 50, this.settings.blanks),
       rando: s.rando === undefined ? this.settings.rando : !!s.rando,
       redraw: s.redraw === undefined ? this.settings.redraw : !!s.redraw,
+      cardEditing: s.cardEditing === undefined ? this.settings.cardEditing : !!s.cardEditing,
     };
+    if (!this.settings.cardEditing) for (const pid of [...this.library.presence.keys()]) this.library.leave(pid);
     if (typeof s.lang === 'string' && cards.LANGS.includes(s.lang)) this.lang = s.lang;
     this.touch();
   }
@@ -208,13 +214,8 @@ class Room {
     const humans = [...this.players.values()].filter((p) => !p.isBot);
     if (humans.length + (this.settings.rando ? 1 : 0) < 3) throw new GameError('need_players');
 
-    const black = [];
-    const white = [];
-    for (const id of this.settings.packs) {
-      const c = cards.getPackCards(id);
-      black.push(...c.black.map((b) => ({ ...b })));
-      white.push(...c.white);
-    }
+    // The library applies this room's edits, removals and new cards (when card editing is on).
+    const { black, white } = this.library.deckCards();
     const uniqWhite = [...new Map(white.map((w) => [w.text.toLowerCase(), w])).values()];
     if (black.length < 1) throw new GameError('not_enough_black');
     if (uniqWhite.length < humans.length * this.settings.handSize + 20) throw new GameError('not_enough_white');
@@ -247,8 +248,35 @@ class Room {
   discardWhite(list) {
     if (!this.whiteDeck) return;
     for (const c of list) {
-      this.whiteDeck.discard.push(c.blank ? { text: '', blank: true } : { text: c.text, author: c.author });
+      this.whiteDeck.discard.push(c.blank ? { text: '', blank: true } : { key: c.key, text: c.text, author: c.author });
     }
+  }
+
+  // Applies a library change to the decks of a game in progress. Cards already in hands keep their text.
+  syncDeckCard(card) {
+    const deck = card.type === 'black' ? this.blackDeck : this.whiteDeck;
+    if (!deck) return;
+    const out = card.deleted || card.removed;
+    let found = false;
+    for (const pile of ['draw', 'discard']) {
+      deck[pile] = deck[pile].filter((c) => {
+        if (c.key !== card.key) return true;
+        found = true;
+        if (out) return false;
+        c.text = card.text;
+        if (card.type === 'black') c.pick = card.pick || 1;
+        return true;
+      });
+    }
+    if (out || found) return;
+    const inPlay = this.black?.key === card.key
+      || [...this.players.values()].some((p) => p.hand?.some((c) => c.key === card.key))
+      || this.submissions.some((s) => s.cards.some((c) => c.key === card.key));
+    if (inPlay) return;
+    const entry = card.type === 'black'
+      ? { key: card.key, text: card.text, pick: card.pick || 1, author: card.author }
+      : { key: card.key, text: card.text, author: card.author };
+    deck.draw.splice(crypto.randomInt(deck.draw.length + 1), 0, entry);
   }
 
   fillHand(p, size = this.settings.handSize) {

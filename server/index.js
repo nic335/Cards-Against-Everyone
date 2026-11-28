@@ -75,6 +75,12 @@ function broadcast(room) {
   driveBots(room, broadcast);
 }
 
+// Library events go only to the room's players (not the TV screen) and never resend the whole game state.
+function emitPlayers(room, event, data) {
+  for (const p of room.players.values()) if (p.socketId) io.to(p.socketId).emit(event, data);
+}
+const sendPresence = (room) => emitPlayers(room, 'lib:presence', room.library.presenceList());
+
 function attach(socket, room, player) {
   const old = player.socketId && io.sockets.sockets.get(player.socketId);
   if (old && old.id !== socket.id) { old.data = {}; old.emit('kicked', { reason: 'other_device' }); old.disconnect(true); }
@@ -100,6 +106,21 @@ io.on('connection', (socket) => {
     });
   };
 
+  // Like handle(), but for the card library: replies, then lets the handler push its own small events.
+  const handleLib = (event, fn) => {
+    socket.on(event, (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      try {
+        const { room, pid } = current();
+        reply({ ok: true, ...fn(room, pid, payload || {}) });
+        sendPresence(room);
+      } catch (e) {
+        if (!(e instanceof GameError) && !['invalid_text', 'too_many_blanks'].includes(e.message)) console.error(e);
+        reply({ ok: false, error: e.message });
+      }
+    });
+  };
+
   const current = () => {
     const room = rooms.get(socket.data.code);
     if (!room || !room.players.has(socket.data.playerId)) throw new GameError('not_in_room');
@@ -108,7 +129,7 @@ io.on('connection', (socket) => {
 
   const leaveCurrent = () => {
     const room = rooms.get(socket.data.code);
-    if (room) { room.removePlayer(socket.data.playerId); broadcast(room); }
+    if (room) { room.removePlayer(socket.data.playerId); broadcast(room); sendPresence(room); }
     if (socket.data.watch) {
       socket.leave(watchRoom(socket.data.watch));
       const watched = rooms.get(socket.data.watch);
@@ -165,7 +186,7 @@ io.on('connection', (socket) => {
 
   handle('room:leave', () => { current(); leaveCurrent(); });
 
-  handle('settings:update', (s) => { const { room, pid } = current(); room.updateSettings(pid, s); });
+  handle('settings:update', (s) => { const { room, pid } = current(); room.updateSettings(pid, s); sendPresence(room); });
   handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
   handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
   handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });
@@ -175,11 +196,29 @@ io.on('connection', (socket) => {
   handle('game:redraw', () => { const { room, pid } = current(); room.redraw(pid); });
   handle('game:force', () => { const { room, pid } = current(); room.forceJudging(pid); });
   handle('game:lobby', () => { const { room, pid } = current(); room.backToLobby(pid); });
+  // ---------- card library (only when the host turned on card editing) ----------
+  handleLib('lib:list', (room) => ({ cards: room.library.list() }));
+  handleLib('lib:presence', (room, pid, p) => { room.library.setPresence(pid, p); });
+  handleLib('lib:edit', (room, pid, { key }) => { room.library.startEdit(pid, key); });
+  handleLib('lib:save', (room, pid, { key, text }) => {
+    const card = room.library.save(pid, key, text);
+    emitPlayers(room, 'lib:card', card);
+    return { card };
+  });
+  handleLib('lib:create', (room, pid, p) => {
+    const card = room.library.create(pid, p);
+    emitPlayers(room, 'lib:card', card);
+    return { card };
+  });
+  handleLib('lib:remove', (room, pid, { key }) => { emitPlayers(room, 'lib:card', room.library.remove(pid, key)); });
+  handleLib('lib:restore', (room, pid, { key }) => { emitPlayers(room, 'lib:card', room.library.restore(pid, key)); });
+
   handle('player:kick', ({ playerId }) => {
     const { room, pid } = current();
     const target = room.players.get(playerId);
     const targetSocket = target?.socketId && io.sockets.sockets.get(target.socketId);
     room.kick(pid, playerId);
+    sendPresence(room);
     if (targetSocket) { targetSocket.data = { dev: targetSocket.data.dev }; targetSocket.emit('kicked', { reason: 'kicked' }); }
   });
 
@@ -191,6 +230,7 @@ io.on('connection', (socket) => {
     if (player && player.socketId === socket.id) {
       player.socketId = null;
       room.setConnected(player.id, false);
+      if (room.library.presence.has(player.id)) { room.library.leave(player.id); sendPresence(room); }
       broadcast(room);
     }
   });

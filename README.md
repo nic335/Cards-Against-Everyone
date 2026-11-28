@@ -39,6 +39,12 @@ Environment variables:
 
 House rules: blank write-in cards, Rando Cardrissian (a bot player), and Rebooting the Universe (spend a point to redraw your hand). Pick 3 cards make everyone draw 2 extra.
 
+### Card Library (live card editing)
+
+If the host turns on **Card editing** in the lobby (before starting), everyone gets a shared **Card Library**: every card in the selected packs, searchable and filterable. Players can fix a card's text, take cards out of the deck (and put them back), or write new ones. It's all live: you see who is in the library, which card each person is looking at, and what someone is typing while they edit or write a card. Only one person can edit a card at a time.
+
+Changes only affect that room (official packs and community cards are never modified). During a game they apply to cards still in the deck; cards already in hands keep their text.
+
 ## Cards
 
 - `data/packs/en-*.json` — official Cards Against Humanity packs, imported from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) with `npm run import-packs`.

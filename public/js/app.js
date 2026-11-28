@@ -2,7 +2,7 @@ import { t, tErr, getLang, setLang } from './i18n.js';
 import { burst } from './confetti.js';
 import * as audio from './audio.js';
 import {
-  $, esc, h, vibrate, randomId, ICONS, avatar, hashStr, blackHTML, cardHTML, backHTML, setBlackAnswers,
+  $, esc, h, vibrate, randomId, ICONS, avatar, nameHue, hashStr, blackHTML, cardHTML, backHTML, setBlackAnswers,
   keyed, createSub, updateSub, toast, sheet, confirmSheet, promptSheet,
 } from './ui.js';
 
@@ -102,6 +102,43 @@ socket.on('connect', async () => {
 });
 socket.on('disconnect', () => { const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden'); });
 socket.on('state', (s) => { prevState = state; state = s; render(); });
+// ---------- card library data (live) ----------
+const lib = { cards: null, packsKey: '', presence: [], loading: false };
+const libOn = () => !!state?.settings?.cardEditing && !!state.me;
+socket.on('lib:presence', (list) => { lib.presence = list; refreshLibrary(); });
+socket.on('lib:card', (card) => {
+  if (!lib.cards) return;
+  const i = lib.cards.findIndex((c) => c.key === card.key);
+  if (card.deleted) { if (i >= 0) lib.cards.splice(i, 1); } else if (i >= 0) lib.cards[i] = card; else lib.cards.unshift(card);
+  refreshLibrary();
+});
+function refreshLibrary() {
+  if (current?.key === 'library' || current?.key === 'lobby') current.update?.();
+  libSheet?.refresh();
+}
+async function loadLibrary(force) {
+  const key = JSON.stringify(state.settings.packs);
+  if (!force && (lib.cards && lib.packsKey === key)) return;
+  if (lib.loading) return;
+  lib.loading = true;
+  const res = await emit('lib:list');
+  lib.loading = false;
+  if (!res.ok) return;
+  lib.cards = res.cards;
+  lib.packsKey = key;
+  refreshLibrary();
+}
+let presenceTimer = null;
+let presenceQueued = null;
+// Presence updates are throttled (they are sent while typing) but the last one always goes out.
+function sendPresence(p, now = false) {
+  presenceQueued = p;
+  if (now) { clearTimeout(presenceTimer); presenceTimer = null; emit('lib:presence', presenceQueued || {}); return; }
+  if (presenceTimer) return;
+  presenceTimer = setTimeout(() => { presenceTimer = null; emit('lib:presence', presenceQueued || {}); }, 120);
+}
+let libSheet = null; // the open card/create sheet, so it can follow live changes
+
 socket.on('kicked', ({ reason }) => {
   store.session = null; state = null; render();
   toast(reason === 'other_device' ? t('otherDevice') : t('kicked'), 'err');
@@ -121,18 +158,20 @@ function screenKey() {
   if (WATCH) return 'stream';
   if (location.hash === '#/workshop') return 'workshop';
   if (!state) return 'home';
+  if (location.hash === '#/library' && libOn()) return 'library';
   if (state.phase === 'lobby') return 'lobby';
   if (state.phase === 'gameOver' && !holdingFinal()) return 'over';
   return 'game';
 }
 
-const screens = { home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream };
+const screens = { home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library };
 
 function render() {
   // Start the drumroll before drawing, so the first frame with a winner still hides it.
   if (state?.winner && prevState && prevState !== state && !prevState.winner) startSuspense(state.phase === 'gameOver');
   const key = screenKey();
   if (!current || current.key !== key) {
+    current?.destroy?.();
     const app = $('#app');
     const scr = screens[key]();
     app.replaceChildren(scr.el);
@@ -175,6 +214,7 @@ function effects() {
   prevState = state;
   const meId = state.me?.id;
   if (state.players.length > p.players.length) audio.sfx('pop');
+  if (current?.key === 'library' && p.phase === 'lobby' && state.phase === 'playing') { toast(t('gameStartedLib')); vibrate([30, 40, 30]); }
   if (state.phase === 'playing' && state.round !== p.round) {
     audio.sfx('deal');
     if (state.czarId === meId) { audio.sfx('czar'); vibrate([30, 60, 30]); }
@@ -388,6 +428,13 @@ function Lobby() {
     </div>
     <div class="stack">
       <div class="panel"><h3>${esc(t('players'))} <span id="pcount"></span></h3><div class="player-list" id="players"></div></div>
+      <div class="panel stream-panel hidden" id="libPanel">
+        <div class="row">
+          <div class="stream-icon">${ICONS.library}</div>
+          <div class="grow"><b>${esc(t('library'))}</b><small class="muted" id="libHere">${esc(t('libraryDesc'))}</small></div>
+          <button class="btn small accent" id="openLib">${esc(t('openLibrary'))}</button>
+        </div>
+      </div>
       <div class="panel stream-panel">
         <div class="row">
           <div class="stream-icon">${ICONS.tv}</div>
@@ -404,6 +451,7 @@ function Lobby() {
   $('#leave', el).onclick = leaveGame;
   $('#share', el).onclick = share;
   $('#add', el).onclick = () => { location.hash = '#/workshop'; };
+  $('#openLib', el).onclick = () => { location.hash = '#/library'; };
   let lastSettingsKey = '';
   loadPacks(true).then(() => { lastSettingsKey = ''; update(); });
 
@@ -430,6 +478,7 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('blanks'))}</b></div>${stepper('blanks', 0, 50)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('cardEditing'))}</b><small>${esc(t('cardEditingDesc'))}</small></div>${sw('cardEditing')}</div>
       <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b></div>
         ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
           ${list.map((p) => `<button class="pack ${s.packs.includes(p.id) ? 'on' : ''}" ${dis} data-pack="${p.id}">
@@ -463,6 +512,11 @@ function Lobby() {
     const scr = $('#screens', el);
     scr.textContent = state.screens ? t('screensConnected', state.screens) : t('streamScreenDesc');
     scr.classList.toggle('live', !!state.screens);
+    $('#libPanel', el).classList.toggle('hidden', !state.settings.cardEditing);
+    const here = $('#libHere', el);
+    const inLib = state.settings.cardEditing ? lib.presence.length : 0;
+    here.textContent = inLib ? t('inLibrary', inLib) : t('libraryDesc');
+    here.classList.toggle('live', !!inLib);
     const key = JSON.stringify([state.settings, isHost, !!ui.packs, getLang()]);
     if (key !== lastSettingsKey) { lastSettingsKey = key; renderSettings(); }
     const humans = state.players.filter((p) => !p.isBot).length;
@@ -489,6 +543,7 @@ function Game() {
       <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
       <div class="round" id="round"></div>
       <div class="spacer"></div>
+      ${state.settings.cardEditing ? `<button class="icon-btn" id="lib" aria-label="${esc(t('library'))}">${ICONS.library}</button>` : ''}
       ${soundButton()}
       <button class="score-pill" id="scores"></button>
     </div>
@@ -505,6 +560,7 @@ function Game() {
   </div>`);
   $('#leave', el).onclick = leaveGame;
   $('#scores', el).onclick = showScores;
+  $('#lib', el)?.addEventListener('click', () => { location.hash = '#/library'; });
   bindSound(el);
   let blackKey = '';
   let centerMode = '';
@@ -945,6 +1001,280 @@ function Workshop() {
   preview(false);
   loadList();
   return { el };
+}
+
+// ---------- Card library (live, shared by everyone in the room) ----------
+const LIB_PAGE = 60;
+const LIB_FILTERS = [['', 'all'], ['black', 'libBlack'], ['white', 'libWhite'], ['changed', 'libChanged'], ['removed', 'libRemoved']];
+const MODE_LABEL = { browse: 'modeBrowse', view: 'modeView', edit: 'modeEdit', create: 'modeCreate' };
+const hueStyle = (name) => `--hue:${nameHue(name)}`;
+const pickOf = (type, text) => (type === 'black' ? Math.min(3, Math.max(1, (text.match(/_+/g) || []).length)) : 1);
+const othersHere = () => lib.presence.filter((p) => p.playerId !== state?.me?.id);
+
+function insertBlankAt(ta) {
+  const pos = ta.selectionStart ?? ta.value.length;
+  const v = ta.value;
+  const ins = `${v[pos - 1] && v[pos - 1] !== ' ' ? ' ' : ''}_${v[pos] && v[pos] !== ' ' ? ' ' : ''}`;
+  ta.value = v.slice(0, pos) + ins + v.slice(pos);
+  ta.focus();
+  ta.selectionStart = ta.selectionEnd = pos + ins.length;
+  ta.dispatchEvent(new Event('input'));
+}
+
+function Library() {
+  const f = { q: '', type: '', limit: LIB_PAGE };
+  const el = h(`<div class="screen library">
+    <div class="topbar">
+      <button class="icon-btn" id="back" aria-label="${esc(t('back'))}">${ICONS.back}</button>
+      <h2>${esc(t('library'))}</h2>
+      <button class="btn small accent" id="new">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('newCard'))}</button>
+    </div>
+    <div class="lib-here" id="here"></div>
+    <input class="input" id="q" type="search" autocomplete="off" placeholder="${esc(t('searchCards'))}">
+    <div class="filters" id="filters">${LIB_FILTERS.map(([k, s]) => `<button class="chip ${k ? '' : 'on'}" data-f="${k}">${esc(t(s))}</button>`).join('')}</div>
+    <p class="lib-count muted" id="count"></p>
+    <div class="lib-grid" id="grid"></div>
+    <button class="btn block hidden" id="more">${esc(t('showMore'))}</button>
+    <p class="fineprint">${esc(t('libraryNote'))}</p>
+  </div>`);
+
+  $('#back', el).onclick = () => { history.replaceState(null, '', location.pathname + location.search); render(); };
+  $('#new', el).onclick = openCreate;
+  $('#q', el).addEventListener('input', (e) => { f.q = e.target.value.trim().toLowerCase(); f.limit = LIB_PAGE; update(); });
+  el.querySelectorAll('[data-f]').forEach((b) => {
+    b.onclick = () => {
+      f.type = b.dataset.f; f.limit = LIB_PAGE;
+      el.querySelectorAll('[data-f]').forEach((x) => x.classList.toggle('on', x === b));
+      update();
+    };
+  });
+  $('#more', el).onclick = () => { f.limit += LIB_PAGE; update(); };
+
+  const onReconnect = () => sendPresence({ mode: 'browse' }, true);
+  socket.on('connect', onReconnect);
+  sendPresence({ mode: 'browse' }, true);
+  loadLibrary(true);
+
+  function matches(c) {
+    if (f.q && !c.text.toLowerCase().includes(f.q)) return false;
+    if (f.type === 'changed') return !!(c.original || c.custom);
+    if (f.type === 'removed') return !!c.removed;
+    return !f.type || c.type === f.type;
+  }
+
+  function createItem(item) {
+    const node = h('<button class="lib-item"><div class="lib-card"></div><div class="lib-who"></div><div class="lib-tag"></div></button>');
+    if (!item.ghost) node.onclick = () => openCard(item.card.key);
+    return node;
+  }
+
+  function updateItem(node, item) {
+    let type; let text; let tag = ''; let who = [];
+    if (item.ghost) {
+      const p = item.ghost;
+      type = p.type; text = p.draft || '…';
+      tag = t('isCreating', p.name);
+      who = [p];
+      node.className = 'lib-item ghost';
+      node.setAttribute('style', hueStyle(p.name));
+    } else {
+      const c = item.card;
+      const editor = item.watchers.find((p) => p.mode === 'edit');
+      type = c.type; text = editor ? editor.draft || '…' : c.text;
+      tag = editor ? t('isEditing', editor.name) : c.removed ? t('removedTag') : c.custom ? t('madeBy', c.author) : c.editedBy ? t('editedBy', c.editedBy) : '';
+      who = item.watchers;
+      node.className = `lib-item ${c.removed ? 'removed' : ''} ${who.length ? 'live' : ''} ${editor ? 'editing' : ''}`;
+      if (who.length) node.setAttribute('style', hueStyle((editor || who[0]).name)); else node.removeAttribute('style');
+    }
+    const cKey = `${type}|${text}`;
+    if (node.dataset.c !== cKey) {
+      node.dataset.c = cKey;
+      $('.lib-card', node).innerHTML = cardHTML({ type, text, pick: pickOf(type, text) });
+    }
+    const wKey = who.map((p) => `${p.name}:${p.mode}`).join(',');
+    if (node.dataset.w !== wKey) {
+      node.dataset.w = wKey;
+      $('.lib-who', node).innerHTML = who.map((p) => `<span class="lib-badge" style="${hueStyle(p.name)}" title="${esc(p.name)}">${avatar(p.name)}${p.mode === 'edit' || p.mode === 'create' ? ICONS.pen : ICONS.eye}</span>`).join('');
+    }
+    $('.lib-tag', node).textContent = tag;
+  }
+
+  function update() {
+    if (!state) return;
+    if (lib.packsKey && lib.packsKey !== JSON.stringify(state.settings.packs)) loadLibrary(true);
+    // Who is here
+    const here = $('#here', el);
+    keyed(here, lib.presence, (p) => `${p.playerId}:${p.mode}`, (p) => h(`<div class="player-chip lib-chip" style="${hueStyle(p.name)}">${avatar(p.name)}<span>${esc(p.name)}${p.playerId === state.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span><small>${esc(t(MODE_LABEL[p.mode] || 'modeBrowse'))}</small></div>`));
+
+    const grid = $('#grid', el);
+    if (!lib.cards) { $('#count', el).textContent = '…'; return; }
+    const others = othersHere();
+    const byKey = new Map();
+    for (const p of others) if (p.key) byKey.set(p.key, [...(byKey.get(p.key) || []), p]);
+    const filtered = lib.cards.filter(matches);
+    // Cards someone is looking at or editing float to the top, right after cards being written.
+    const live = filtered.filter((c) => byKey.has(c.key));
+    const rest = filtered.filter((c) => !byKey.has(c.key));
+    const items = [
+      ...others.filter((p) => p.mode === 'create' && (!f.type || f.type === p.type || f.type === 'changed')).map((p) => ({ id: `ghost:${p.playerId}`, ghost: p })),
+      ...[...live, ...rest].slice(0, f.limit).map((c) => ({ id: c.key, card: c, watchers: byKey.get(c.key) || [] })),
+    ];
+    keyed(grid, items, (i) => i.id, createItem, updateItem);
+    const shown = Math.min(filtered.length, f.limit);
+    $('#count', el).textContent = filtered.length ? t('cardsShown', shown, filtered.length) : t('noCardsFound');
+    $('#more', el).classList.toggle('hidden', filtered.length <= f.limit);
+  }
+
+  return {
+    el,
+    update,
+    destroy() { socket.off('connect', onReconnect); libSheet?.close(); sendPresence({}, true); },
+  };
+}
+
+// The sheet for one card: live preview, who is looking at it, and editing with a lock.
+function openCard(key) {
+  let mode = 'view';
+  let draft = '';
+  sendPresence({ mode: 'view', key }, true);
+  sheet('<div class="lib-sheet" id="ls"></div>', (root, close) => {
+    const box = $('#ls', root);
+    const cardNow = () => lib.cards?.find((c) => c.key === key);
+    libSheet = { refresh, close: () => close(null) };
+
+    function build() {
+      const c = cardNow();
+      if (!c) return;
+      if (mode === 'view') {
+        box.innerHTML = `<div class="lib-preview" data-p></div>
+          <p class="lib-meta" data-meta></p>
+          <div class="lib-watchers" data-w></div>
+          <div class="row">
+            <button class="btn grow" data-edit>${ICONS.pen.replace('<svg', '<svg width="16" height="16"')} ${esc(t('editCard'))}</button>
+            <button class="btn grow danger" data-remove></button>
+          </div>`;
+        $('[data-edit]', box).onclick = async () => {
+          const res = await act('lib:edit', { key });
+          if (!res.ok) return;
+          mode = 'edit'; draft = cardNow()?.text || ''; build();
+        };
+        $('[data-remove]', box).onclick = async () => {
+          const now = cardNow();
+          if (!now) return;
+          if (now.custom) {
+            if (!await confirmSheet(t('deleteConfirm'))) return;
+            act('lib:remove', { key });
+          } else act(now.removed ? 'lib:restore' : 'lib:remove', { key });
+        };
+      } else {
+        box.innerHTML = `<div class="lib-preview" data-p></div>
+          <textarea class="input" rows="3" maxlength="160" data-ta></textarea>
+          <div class="row">${c.type === 'black' ? `<button class="btn small" data-blank>${esc(t('insertBlank'))} _</button>` : ''}<div class="spacer"></div><span class="charcount" data-count></span></div>
+          <div class="lib-watchers" data-w></div>
+          <div class="row"><button class="btn grow" data-cancel>${esc(t('cancel'))}</button><button class="btn primary grow" data-save>${esc(t('save'))}</button></div>`;
+        const ta = $('[data-ta]', box);
+        ta.value = draft;
+        ta.addEventListener('input', () => { draft = ta.value; sendPresence({ mode: 'edit', key, draft }); refresh(); });
+        $('[data-blank]', box)?.addEventListener('click', () => insertBlankAt(ta));
+        $('[data-cancel]', box).onclick = () => { mode = 'view'; sendPresence({ mode: 'view', key }, true); build(); };
+        $('[data-save]', box).onclick = async () => {
+          const res = await act('lib:save', { key, text: draft });
+          if (!res.ok) return;
+          toast(t('cardSaved'));
+          mode = 'view'; build();
+        };
+        setTimeout(() => ta.focus(), 200);
+      }
+      refresh();
+    }
+
+    function refresh() {
+      const c = cardNow();
+      if (!c) { if (lib.cards) { toast(t('cardGone')); close(null); } return; }
+      const watchers = othersHere().filter((p) => p.key === key);
+      const editor = watchers.find((p) => p.mode === 'edit');
+      const text = mode === 'edit' ? draft : editor ? editor.draft || '' : c.text;
+      const prev = $('[data-p]', box);
+      const pKey = `${c.type}|${text}|${editor?.name || ''}`;
+      if (prev.dataset.k !== pKey) {
+        prev.dataset.k = pKey;
+        prev.innerHTML = cardHTML({ type: c.type, text: text || t('cardText'), pick: pickOf(c.type, text), author: c.custom ? c.author : undefined });
+        prev.classList.toggle('live', !!editor);
+        if (editor) prev.setAttribute('style', hueStyle(editor.name)); else prev.removeAttribute('style');
+      }
+      const meta = $('[data-meta]', box);
+      if (meta) {
+        const bits = [c.custom ? t('madeBy', c.author) : c.pack, c.editedBy ? t('editedBy', c.editedBy) : '', c.removed ? t('removedTag') : ''].filter(Boolean);
+        meta.innerHTML = esc(bits.join(' · ')) + (c.original ? `<span class="lib-original"><b>${esc(t('originalText'))}:</b> ${esc(c.original)}</span>` : '');
+      }
+      const count = $('[data-count]', box);
+      if (count) count.textContent = `${draft.length}/160`;
+      const w = $('[data-w]', box);
+      w.innerHTML = editor
+        ? `<div class="lib-live" style="${hueStyle(editor.name)}">${avatar(editor.name)}<span>${esc(t('isEditing', editor.name))}</span></div>`
+        : watchers.length ? `<small>${esc(t('lookingAtIt'))}</small><div class="lib-avatars">${watchers.map((p) => `<span class="lib-badge" style="${hueStyle(p.name)}">${avatar(p.name)}<b>${esc(p.name)}</b></span>`).join('')}</div>` : '';
+      const editBtn = $('[data-edit]', box);
+      if (editBtn) editBtn.disabled = !!editor;
+      const rm = $('[data-remove]', box);
+      if (rm) {
+        rm.textContent = c.custom ? t('delete') : c.removed ? t('putBack') : t('removeFromDeck');
+        rm.classList.toggle('danger', !c.removed);
+        rm.disabled = !!editor;
+      }
+    }
+
+    build();
+  }).then(() => {
+    libSheet = null;
+    if (current?.key === 'library') sendPresence({ mode: 'browse' }, true);
+  });
+}
+
+// The sheet for writing a new card; others watch it appear as a "ghost" card in their library.
+function openCreate() {
+  let type = 'white';
+  let draft = '';
+  sendPresence({ mode: 'create', type, draft }, true);
+  sheet(`<h3>${esc(t('newCard'))}</h3>
+    <div class="stack">
+      <div class="segmented inv" id="ctype"><button data-t="black" class="black">${esc(t('blackCard'))}</button><button data-t="white" class="on">${esc(t('whiteCard'))}</button></div>
+      <div class="lib-preview" data-p></div>
+      <div>
+        <textarea class="input" rows="2" maxlength="160" data-ta placeholder="${esc(t('cardText'))}"></textarea>
+        <div class="row"><p class="hint grow" data-hint></p><span class="charcount" data-count>0/160</span></div>
+      </div>
+      <div class="row"><button class="btn small hidden" data-blank>${esc(t('insertBlank'))} _</button></div>
+      <div class="row"><button class="btn grow" data-cancel>${esc(t('cancel'))}</button><button class="btn primary grow" data-create>${esc(t('create'))}</button></div>
+    </div>`, (root, close) => {
+    const ta = $('[data-ta]', root);
+    libSheet = { refresh() {}, close: () => close(null) };
+    const draw = () => {
+      $('[data-p]', root).innerHTML = cardHTML({ type, text: draft || t('cardText'), pick: pickOf(type, draft), author: store.name || state?.me?.name });
+      $('[data-count]', root).textContent = `${draft.length}/160`;
+      $('[data-hint]', root).textContent = type === 'black' ? t('blackHint') : t('whiteHint');
+      $('[data-blank]', root).classList.toggle('hidden', type !== 'black');
+      root.querySelectorAll('[data-t]').forEach((b) => b.classList.toggle('on', b.dataset.t === type));
+    };
+    root.querySelectorAll('[data-t]').forEach((b) => {
+      b.onclick = () => { type = b.dataset.t; sendPresence({ mode: 'create', type, draft }, true); draw(); };
+    });
+    ta.addEventListener('input', () => { draft = ta.value; sendPresence({ mode: 'create', type, draft }); draw(); });
+    $('[data-blank]', root).onclick = () => insertBlankAt(ta);
+    $('[data-cancel]', root).onclick = () => close(null);
+    $('[data-create]', root).onclick = async () => {
+      if (!draft.trim()) { ta.focus(); return; }
+      const res = await act('lib:create', { type, text: draft });
+      if (!res.ok) return;
+      vibrate([20, 40, 20]);
+      toast(t('cardCreated'));
+      close(null);
+    };
+    draw();
+    setTimeout(() => ta.focus(), 250);
+  }).then(() => {
+    libSheet = null;
+    if (current?.key === 'library') sendPresence({ mode: 'browse' }, true);
+  });
 }
 
 // ---------- Stream screen (TV / Discord screen share) ----------

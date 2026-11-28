@@ -189,3 +189,124 @@ test('blank cards, rando and czar leaving', async () => {
   await until(() => player.state.phase === 'gameOver' || player.state.round > round);
   [a, b].forEach((s) => s.disconnect());
 });
+
+test('card library: setting, live presence, edit locks, create and remove', async () => {
+  const [a, b, c] = [client(), client(), client()];
+  const events = { b: [], c: [] };
+  const created = await a.call('room:create', { name: 'Alice', lang: 'en' });
+  await b.call('room:join', { code: created.code, name: 'Bob' });
+  await c.call('room:join', { code: created.code, name: 'Cara' });
+  for (const [s, k] of [[b, 'b'], [c, 'c']]) {
+    s.presence = [];
+    s.on('lib:presence', (p) => { s.presence = p; });
+    s.on('lib:card', (card) => events[k].push(card));
+  }
+  a.presence = [];
+  a.on('lib:presence', (p) => { a.presence = p; });
+
+  // Off by default, and only the host can turn it on.
+  assert.strictEqual((await b.call('lib:list')).error, 'editing_off');
+  assert.strictEqual((await b.call('settings:update', { cardEditing: true })).error, 'not_host');
+  assert.ok((await a.call('settings:update', { ...a.state.settings, packs: ['en-base'], cardEditing: true })).ok);
+  await until(() => b.state?.settings.cardEditing);
+
+  const list = await b.call('lib:list');
+  assert.ok(list.ok, list.error);
+  const black = list.cards.find((x) => x.type === 'black' && x.pick === 1);
+  const white = list.cards.find((x) => x.type === 'white');
+  assert.ok(black && white && list.cards.length > 1000, 'library lists the selected packs');
+
+  // Presence: everyone sees who is looking at what.
+  assert.ok((await b.call('lib:presence', { mode: 'view', key: black.key })).ok);
+  await until(() => a.presence.some((p) => p.name === 'Bob' && p.mode === 'view' && p.key === black.key));
+
+  // Editing locks the card; the draft is visible live.
+  assert.ok((await b.call('lib:edit', { key: black.key })).ok);
+  assert.strictEqual((await c.call('lib:edit', { key: black.key })).error, 'card_locked');
+  assert.strictEqual((await c.call('lib:save', { key: black.key, text: 'Hijack _' })).error, 'card_locked');
+  await b.call('lib:presence', { mode: 'edit', key: black.key, draft: 'Bob was here: _.' });
+  await until(() => a.presence.some((p) => p.name === 'Bob' && p.mode === 'edit' && p.draft === 'Bob was here: _.'));
+  // Without the lock, a player can only be shown as looking, not editing.
+  await c.call('lib:presence', { mode: 'edit', key: black.key, draft: 'nope' });
+  await until(() => a.presence.some((p) => p.name === 'Cara' && p.mode === 'view'));
+
+  const saved = await b.call('lib:save', { key: black.key, text: 'Bob was  here: __.' });
+  assert.ok(saved.ok, saved.error);
+  assert.strictEqual(saved.card.text, 'Bob was here: _.');
+  assert.strictEqual(saved.card.editedBy, 'Bob');
+  assert.strictEqual(saved.card.original, black.text);
+  await until(() => events.c.some((x) => x.key === black.key && x.text === 'Bob was here: _.'));
+  assert.ok((await c.call('lib:edit', { key: black.key })).ok, 'lock released after saving');
+  await c.call('lib:presence', { mode: 'browse' });
+
+  // Creating: others see the draft as a ghost card, then the new card.
+  await c.call('lib:presence', { mode: 'create', type: 'white', draft: 'A brand new' });
+  await until(() => a.presence.some((p) => p.name === 'Cara' && p.mode === 'create' && p.type === 'white' && p.draft === 'A brand new'));
+  const made = await c.call('lib:create', { type: 'white', text: 'A brand new card.' });
+  assert.ok(made.ok && made.card.custom && made.card.author === 'Cara');
+  await until(() => events.b.some((x) => x.key === made.card.key));
+  assert.ok((await a.call('lib:list')).cards.some((x) => x.key === made.card.key));
+
+  // Remove / put back a pack card; delete a room-made card.
+  assert.ok((await a.call('lib:remove', { key: white.key })).ok);
+  await until(() => events.b.some((x) => x.key === white.key && x.removed));
+  assert.ok((await a.call('lib:restore', { key: white.key })).ok);
+  assert.ok((await a.call('lib:remove', { key: made.card.key })).ok);
+  await until(() => events.b.some((x) => x.key === made.card.key && x.deleted));
+
+  // Leaving clears presence and releases locks.
+  assert.ok((await b.call('lib:edit', { key: white.key })).ok);
+  b.disconnect();
+  await until(() => !a.presence.some((p) => p.name === 'Bob'));
+  assert.ok((await a.call('lib:edit', { key: white.key })).ok, 'lock released when the editor disconnects');
+
+  // The setting is locked once the game starts.
+  assert.ok((await a.call('game:start')).ok);
+  assert.strictEqual((await a.call('settings:update', { cardEditing: false })).error, 'game_in_progress');
+});
+
+test('card library changes reach the decks (before and during a game)', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('TEST', 'en', () => {});
+  const host = room.addPlayer('Host');
+  room.addPlayer('P2');
+  room.addPlayer('P3');
+  room.updateSettings(host.id, { ...room.settings, packs: ['en-base'], cardEditing: true, blanks: 0 });
+  const lib = room.library;
+  const all = lib.list();
+  const blacks = all.filter((x) => x.type === 'black');
+  const whites = all.filter((x) => x.type === 'white');
+
+  lib.startEdit(host.id, blacks[0].key);
+  lib.save(host.id, blacks[0].key, 'Edited prompt with _ and _.');
+  lib.remove(host.id, whites[0].key);
+  const made = lib.create(host.id, { type: 'white', text: 'Made in the lobby.' });
+  room.start(host.id);
+
+  const pool = (deck) => [...deck.draw, ...deck.discard, ...[...room.players.values()].flatMap((p) => p.hand || [])];
+  const edited = [...room.blackDeck.draw, room.black].find((x) => x.key === blacks[0].key);
+  assert.strictEqual(edited.text, 'Edited prompt with _ and _.');
+  assert.strictEqual(edited.pick, 2);
+  assert.ok(!pool(room.whiteDeck).some((x) => x.key === whites[0].key), 'removed card is not dealt');
+  assert.ok(pool(room.whiteDeck).some((x) => x.key === made.key), 'room-made card is in the deck');
+
+  // Mid-game: edits, new cards and removals apply to cards still in the deck.
+  const target = room.whiteDeck.draw[0];
+  lib.save(host.id, target.key, 'Changed mid-game.');
+  assert.strictEqual(room.whiteDeck.draw.find((x) => x.key === target.key).text, 'Changed mid-game.');
+  const late = lib.create(host.id, { type: 'black', text: 'Added mid-game: _.' });
+  assert.ok(room.blackDeck.draw.some((x) => x.key === late.key));
+  lib.remove(host.id, target.key);
+  assert.ok(!room.whiteDeck.draw.some((x) => x.key === target.key));
+  lib.restore(host.id, target.key);
+  assert.ok(room.whiteDeck.draw.some((x) => x.key === target.key), 'put back into the deck');
+  room.destroy();
+
+  // With editing off, the library is closed and decks use the packs as they are.
+  const plain = new Room('PLAIN', 'en', () => {});
+  const h2 = plain.addPlayer('H');
+  assert.throws(() => plain.library.list(), /editing_off/);
+  plain.updateSettings(h2.id, { ...plain.settings, packs: ['en-base'] });
+  assert.strictEqual(plain.library.deckCards().black.length, blacks.length);
+  plain.destroy();
+});

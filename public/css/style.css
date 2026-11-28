@@ -531,6 +531,52 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 @keyframes think { 50% { transform: translateY(-40%); opacity: .4; } }
 .st-foot { grid-area: foot; text-align: center; color: #555; font-size: calc(var(--u) * .95); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 
+/* ---------- card library ---------- */
+.library { gap: 12px; }
+.library .topbar h2 { flex: 1; }
+.lib-here { display: flex; flex-wrap: wrap; gap: 6px; min-height: 36px; }
+.lib-chip { font-size: 13px; padding: 3px 10px 3px 3px; box-shadow: inset 0 0 0 1.5px hsl(var(--hue) 85% 68% / .55); }
+.lib-chip .avatar { width: 26px; height: 26px; font-size: 12px; }
+.lib-chip small { color: var(--muted); font-weight: 700; font-size: 11.5px; }
+.library .filters { margin-top: 0; }
+.lib-count { margin: 0; font-size: 12.5px; font-weight: 700; }
+.lib-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px 12px; }
+@media (min-width: 560px) { .lib-grid { grid-template-columns: repeat(auto-fill, minmax(165px, 1fr)); } }
+.lib-item {
+  all: unset; box-sizing: border-box; position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; cursor: pointer;
+  padding: 6px; border-radius: 16px; transition: background .2s, box-shadow .3s; animation: pop .35s var(--ease) both;
+}
+.lib-item:hover { background: rgba(255, 255, 255, .04); }
+.lib-item:focus-visible { box-shadow: 0 0 0 2px var(--accent); }
+.lib-card .card { --w: min(calc((100vw - 84px) / 2), 150px); box-shadow: 0 6px 16px rgba(0, 0, 0, .4); }
+.lib-item.live .card { box-shadow: 0 0 0 3px hsl(var(--hue) 85% 68%), 0 8px 22px rgba(0, 0, 0, .5); }
+.lib-item.editing .card { animation: libPulse 1.4s ease-in-out infinite; }
+@keyframes libPulse { 50% { box-shadow: 0 0 0 6px hsl(var(--hue) 85% 68% / .35), 0 8px 22px rgba(0, 0, 0, .5); } }
+.lib-item.ghost { cursor: default; }
+.lib-item.ghost .card { opacity: .8; box-shadow: none; outline: 2.5px dashed hsl(var(--hue) 85% 68%); outline-offset: 3px; }
+.lib-item.removed .lib-card { opacity: .35; filter: grayscale(1); }
+.lib-who { position: absolute; top: 0; right: 0; display: flex; flex-direction: row-reverse; }
+.lib-badge { display: inline-flex; align-items: center; gap: 2px; padding: 2px 6px 2px 2px; border-radius: 999px; background: hsl(var(--hue) 85% 68%); color: #111; font-size: 11px; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); animation: pop .3s var(--ease) both; }
+.lib-who .lib-badge + .lib-badge { margin-right: -8px; }
+.lib-badge .avatar { width: 20px; height: 20px; font-size: 10px; box-shadow: 0 0 0 1.5px #111; }
+.lib-badge svg { width: 12px; height: 12px; }
+.lib-tag { min-height: 16px; max-width: 150px; font-size: 11.5px; font-weight: 700; color: var(--muted); text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-item.live .lib-tag, .lib-item.ghost .lib-tag { color: hsl(var(--hue) 85% 72%); }
+
+.lib-sheet { display: flex; flex-direction: column; gap: 12px; }
+.lib-preview { display: flex; justify-content: center; padding: 6px 0 2px; }
+.lib-preview .card { --w: min(62vw, 230px); }
+.lib-preview.live .card { box-shadow: 0 0 0 3px hsl(var(--hue) 85% 68%), var(--shadow); animation: libPulse 1.4s ease-in-out infinite; }
+.lib-meta { margin: 0; text-align: center; color: var(--muted); font-size: 13px; font-weight: 700; }
+.lib-original { display: block; margin-top: 6px; font-weight: 600; font-style: italic; }
+.lib-watchers:empty { display: none; }
+.lib-watchers { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.lib-watchers small { color: var(--muted); font-weight: 800; font-size: 11px; text-transform: uppercase; letter-spacing: .08em; }
+.lib-avatars { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.lib-avatars .lib-badge { font-size: 13px; padding-right: 10px; }
+.lib-live { display: flex; align-items: center; gap: 8px; padding: 6px 14px 6px 6px; border-radius: 999px; font-weight: 800; background: hsl(var(--hue) 85% 68% / .16); color: hsl(var(--hue) 85% 75%); box-shadow: inset 0 0 0 1.5px hsl(var(--hue) 85% 68% / .6); }
+.lib-live::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: currentColor; animation: pulseDot 1s ease-in-out infinite; }
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
