@@ -1,56 +1,285 @@
 # Cards Against Everyone
 
-A mobile-first, real-time party card game in the spirit of Cards Against Humanity. Everyone plays on their own phone; the group can write its own prompts and answers in the **Card Workshop**.
+**A real-time party card game for horrible friends.** Everyone plays on their own phone, a TV shows the board, and the group can write its own cards. It plays like Cards Against Humanity, in the browser, with nothing to install.
 
-## Run locally
+<p align="center">
+  <img src="docs/screenshots/tv-winner.webp" alt="The TV screen announcing the round winner, with the black card, the played cards and the scoreboard" width="860">
+</p>
 
-```bash
-npm install
-npm start          # http://localhost:3000
-npm run dev        # auto-restart on server changes
-npm test           # end-to-end tests (simulated players over Socket.IO)
-```
+<p align="center">
+  <img src="docs/screenshots/home.webp" alt="Home screen" width="200">
+  <img src="docs/screenshots/play.webp" alt="Picking a card: the answer previews on the black card" width="200">
+  <img src="docs/screenshots/winner.webp" alt="Winning a round" width="200">
+  <img src="docs/screenshots/library.webp" alt="The live Card Library" width="200">
+</p>
 
-Friends on the same Wi-Fi can join via `http://<your-computer-ip>:3000`.
+---
 
-## Deploy
+## Contents
 
-It's a single Node process (Express + Socket.IO) with no build step. Any host that supports WebSockets works.
+- [What is it?](#what-is-it)
+- [Features](#features)
+- [How to play](#how-to-play)
+- [The rules](#the-rules)
+- [House rules and settings](#house-rules-and-settings)
+- [The TV screen](#the-tv-screen)
+- [Card Library: edit cards together, live](#card-library-edit-cards-together-live)
+- [Card Workshop: community cards](#card-workshop-community-cards)
+- [Card packs](#card-packs)
+- [Run it yourself](#run-it-yourself)
+- [Development](#development)
+- [Credits and license](#credits-and-license)
 
-- **Docker**: `docker build -t cae . && docker run -p 3000:3000 -v cae-data:/data cae`
-- **Railway / Fly.io / Render**: deploy from the repo (the `Dockerfile` is picked up automatically), and mount a persistent volume at `/data` so community cards survive restarts.
+---
 
-Environment variables:
+## What is it?
 
-| Variable   | Default   | Purpose                                            |
-|------------|-----------|----------------------------------------------------|
-| `PORT`     | `3000`    | HTTP port                                          |
-| `DATA_DIR` | `./data`  | Where `community.json` (player-made cards) is saved |
+Cards Against Everyone is a fill-in-the-blank party game. Each round, one player (the **Card Czar**) reads a prompt on a black card, everyone else secretly plays the funniest answer from their hand of white cards, and the Czar picks a winner.
 
-> Without a persistent volume, community cards are lost when the host restarts the container (e.g. Render's free tier).
+- **One phone per player.** Open the website, type your name, enter the room code. That's it, no app or account.
+- **One shared screen (optional).** Put the "stream screen" on a TV, a laptop or a Discord screen share so the room can watch the cards being revealed, with music.
+- **Your own cards.** Write cards for everyone in the Card Workshop, or turn on live card editing to change the deck together with your group.
+
+It runs as one small Node.js server that you host yourself: on your computer for a game night, or on any cloud host.
+
+## Features
+
+**Playing**
+- Real-time multiplayer for 3 to 16 players, each on their own phone, with a 4-letter room code or an invite link
+- The Czar flips the played cards one by one, and everyone sees each answer fill in the blank on their own black card as it is revealed
+- Pick 2 and Pick 3 prompts; blank cards you write on yourself
+- A drumroll before the winner is revealed, then confetti, a crown, and a snarky one-liner
+- A scoreboard, and a podium with the round's best moments at the end
+- Rejoin automatically after closing the tab or losing the connection
+
+**House rules**: Rando Cardrissian (a bot that plays random cards), Rebooting the Universe (trade a point for a new hand), blank cards, points to win and hand size
+
+**The TV screen**: a 16:9 board for a TV or a Discord screen share, with the room code, live scoreboard, card reveals and music
+
+**Making cards**
+- **Card Library**: browse every card in the game, fix or remove cards and write new ones *together, live*, seeing who is looking at or editing what
+- **Card Workshop**: write cards that everyone can use, like other people's cards, and pick the "Community Cards" pack in any game
+
+**Everything else**
+- 16 official English packs and an original French pack (about 3,800 cards)
+- English and French interface
+- Background music for each part of the game, plus sound effects and vibration (both can be turned off)
+- Built for phones: big touch targets, swipeable hand, and "add to home screen" support
+
+---
 
 ## How to play
 
-1. One person taps **Create a game** and shares the 4-letter code / invite link.
-2. The host picks card packs and house rules, then starts (3+ players, Rando counts).
-3. Each round the **Card Czar** reads the black card; everyone else plays white cards anonymously.
-4. The Czar flips the cards one by one, picks a favorite, and its owner scores a point.
-5. First to the target score wins.
+### 1. Create a room and invite friends
 
-House rules: blank write-in cards, Rando Cardrissian (a bot player), and Rebooting the Universe (spend a point to redraw your hand). Pick 3 cards make everyone draw 2 extra.
+One person opens the game, types a name and taps **Create a game**. They get a 4-letter **room code** and an **Invite friends** button that shares a link. Everyone else opens the link, or enters the code and taps **Join**.
 
-### Card Library (live card editing)
+<p align="center">
+  <img src="docs/screenshots/home.webp" alt="Home screen with name, create and join" width="240">
+  <img src="docs/screenshots/lobby.webp" alt="Lobby with room code and players" width="240">
+  <img src="docs/screenshots/lobby-settings.webp" alt="Lobby settings: points to win, hand size, house rules and card packs" width="240">
+</p>
 
-If the host turns on **Card editing** in the lobby (before starting), everyone gets a shared **Card Library**: every card in the selected packs, searchable and filterable. Players can fix a card's text, take cards out of the deck (and put them back), or write new ones. It's all live: you see who is in the library, which card each person is looking at, and what someone is typing while they edit or write a card. Only one person can edit a card at a time.
+The person who created the room is the **host**. In the lobby the host picks the card packs and house rules, then taps **Start game**. You need at least 3 players; Rando the bot counts as one.
 
-Changes only affect that room (official packs and community cards are never modified). During a game they apply to cards still in the deck; cards already in hands keep their text.
+### 2. Play your funniest card
 
-## Cards
+Each round, one player is the **Card Czar**. Everyone else gets a hand of white cards (10 by default) and picks the answer that makes the black card funniest. Tap a card to select it: you see your answer filled into the black card before you commit. Tap **Play** to send it.
 
-- `data/packs/en-*.json` — official Cards Against Humanity packs, imported from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) with `npm run import-packs`.
-- `data/packs/fr-base.json` — an original French pack.
-- Community cards — created in-app, stored in `$DATA_DIR/community.json`, and offered as the "Community Cards" pack (one per language).
+<p align="center">
+  <img src="docs/screenshots/play.webp" alt="Picking a white card, previewed on the black card" width="240">
+  <img src="docs/screenshots/judging.webp" alt="The Czar reveals the cards; everyone sees each answer on their black card" width="240">
+  <img src="docs/screenshots/czar.webp" alt="The Czar picks a favorite" width="240">
+</p>
 
-## License
+### 3. The Czar judges
 
-Cards Against Humanity content is used under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/); this project is non-commercial and not affiliated with Cards Against Humanity LLC.
+Once everyone has played, the Czar flips the cards over **one at a time** (they're anonymous). Each time, the answer appears on everyone's black card and moves to the top of the list. When all the cards are revealed, the Czar taps a favorite and confirms with **Pick this one**.
+
+### 4. Win the round, win the game
+
+After a short drumroll the winning card is revealed with its author's name, and that player gets **1 point**. The next round starts automatically after 8 seconds (or sooner when the Czar or the host taps **Next round**), and the next player becomes Czar.
+
+The first player to reach the target score (7 by default) wins the game. The game-over screen shows a podium and the best moments of the game, with **Play again** and **Back to lobby** buttons.
+
+<p align="center">
+  <img src="docs/screenshots/winner.webp" alt="You won the round" width="240">
+  <img src="docs/screenshots/gameover.webp" alt="Game over podium and best moments" width="240">
+</p>
+
+---
+
+## The rules
+
+1. **Setup.** Everyone joins the room. The host chooses packs and house rules and starts the game. Each player is dealt a hand of white cards.
+2. **The Czar.** One player is the Card Czar each round. The role rotates through the players in the order they joined.
+3. **The prompt.** The Czar's black card is shown to everyone. Some prompts have a blank (`____`), some are questions, and some need **2 or 3 answers** ("Pick 2", "Pick 3"). Play them in the order you want them read.
+4. **Playing.** Every player except the Czar plays the required number of white cards, face down. Played cards are anonymous until the winner is announced.
+5. **Pick 3.** On a Pick 3 prompt, everyone draws 2 extra cards first.
+6. **Judging.** The Czar reveals every card, then picks the funniest. Its owner wins the round and scores 1 point.
+7. **Refill.** Everyone draws back up to a full hand, and the next player becomes Czar. The round ends automatically after 8 seconds, or when the Czar or host taps **Next round**.
+8. **Winning.** The first player to reach the target score wins.
+
+**Blank cards.** The deck contains a few blank cards (5 by default). When you play one, you write your own answer on it.
+
+**If someone is slow or leaves**
+- Once at least 2 players have played, the host can tap **Skip the slowpokes** to start judging without the others.
+- If the Czar disconnects, the game waits 25 seconds for them to come back, then cancels the round and moves on.
+- If the host leaves, another player automatically becomes host.
+- The host can remove a player from the lobby.
+- Closing the tab is fine: opening the game again on the same phone puts you back in your seat with your hand and score.
+
+## House rules and settings
+
+All settings are chosen by the host in the lobby and locked once the game starts.
+
+| Setting | Default | What it does |
+|---|---|---|
+| **Points to win** | 7 (1–30) | First player to this score wins. |
+| **Cards in hand** | 10 (5–12) | How many white cards each player holds. |
+| **Blank cards in deck** | 5 (0–50) | Write-in cards mixed into the white deck. |
+| **Rando Cardrissian** | Off | A bot that plays a random card every round. If Rando wins the game, everyone goes home in shame. |
+| **Rebooting the Universe** | On | Spend 1 point to throw away your hand and draw a new one. |
+| **Card editing** | Off | Opens the shared, live [Card Library](#card-library-edit-cards-together-live) for this room. |
+| **Card packs** | Base Set + Community | Any mix of the [packs](#card-packs) below. |
+
+---
+
+## The TV screen
+
+Tap **Open stream screen** in the lobby (or open `/?watch=ROOMCODE`) on a TV, laptop or projector, or share that window on Discord. It shows the room code and join address, the black card, a pile of played cards, each reveal, the winner and a live scoreboard. Click **Click to start the show** once to allow sound, and press **F** for fullscreen.
+
+When a TV screen is connected, the music moves to the TV so phones stay quiet (you can change this in each phone's sound settings).
+
+<p align="center">
+  <img src="docs/screenshots/tv-lobby.webp" alt="TV screen in the lobby: join address and room code" width="420">
+  <img src="docs/screenshots/tv-playing.webp" alt="TV screen while players choose, with who has played" width="420">
+</p>
+<p align="center">
+  <img src="docs/screenshots/tv-winner.webp" alt="TV screen: round winner" width="420">
+  <img src="docs/screenshots/tv-gameover.webp" alt="TV screen: final podium" width="420">
+</p>
+
+## Card Library: edit cards together, live
+
+When the host turns on **Card editing** before starting, everyone in the room gets a **Card Library** (a button in the lobby and in the game's top bar). It holds every card in the selected packs, with search and filters (black, white, changed, removed).
+
+- **Edit** a card's text, **remove** a card from this game's deck (and put it back), or write a **new card**.
+- **See everyone live.** The top of the screen shows who is in the library and what they're doing. A pinned **Live now** strip shows every card someone is looking at, editing or writing, in that person's color, with their text appearing as they type.
+- **One editor per card.** While someone edits a card, others can watch but can't edit it at the same time.
+- **Only this room.** Changes never touch the official packs or the community cards. Changes made before the game shape the deck; during a game they apply to cards still in the deck (cards already in hands keep their text).
+
+<p align="center">
+  <img src="docs/screenshots/library.webp" alt="Card Library with who's here and the Live now strip" width="240">
+  <img src="docs/screenshots/library-card.webp" alt="Looking at a card while someone else edits it" width="240">
+  <img src="docs/screenshots/library-create.webp" alt="Writing a new card" width="240">
+</p>
+
+## Card Workshop: community cards
+
+From the home screen (or **Add a card** in the lobby), anyone can write black or white cards in English or French. They are saved on the server and offered in every game as the **Community Cards** pack. You can browse everyone's cards, like your favorites and delete your own.
+
+<p align="center">
+  <img src="docs/screenshots/workshop.webp" alt="Card Workshop: writing a community card with a live preview" width="240">
+</p>
+
+Tips: use `_` for each blank (up to 3). A black card with no blank is read as a question. Cards are up to 160 characters.
+
+## Card packs
+
+| Pack | Language | Black | White |
+|---|---|---:|---:|
+| Base Set | EN | 279 | 1270 |
+| Red Box Expansion | EN | 73 | 282 |
+| Blue Box Expansion | EN | 81 | 240 |
+| Green Box Expansion | EN | 56 | 249 |
+| Absurd Box | EN | 45 | 257 |
+| Family Edition (kid-friendly) | EN | 68 | 347 |
+| 90s Nostalgia, 2000s Nostalgia, College, Dad, Fantasy, Food, Geek, Science, Sci-Fi, World Wide Web | EN | 5–9 each | 21–26 each |
+| Pack Français (original) | FR | 56 | 180 |
+| Community Cards / Cartes de la communauté | EN / FR | grows as players write cards | |
+
+The official packs come from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) and can be re-imported with `npm run import-packs`.
+
+---
+
+## Run it yourself
+
+You need [Node.js](https://nodejs.org/) 18 or newer.
+
+```bash
+npm install
+npm start
+```
+
+Open <http://localhost:3000>. The server listens on every network interface, so other devices can join.
+
+### Play with friends in the same room
+
+Everyone on the same Wi-Fi can join at `http://<your-computer's-IP>:3000`. On Windows, find the IP with `ipconfig` (the "IPv4 Address" line), and allow Node.js through the firewall on private networks if asked.
+
+### Play with friends anywhere
+
+Use a tunnel to get a public `https://` link without touching your router, for example Cloudflare's free [`cloudflared`](https://github.com/cloudflare/cloudflared):
+
+```bash
+cloudflared tunnel --url http://localhost:3000
+```
+
+Set `NODE_ENV=production` when the game is reachable from the internet, so the developer tools (fake players) are turned off.
+
+### Deploy it
+
+It's a single Node.js process (Express + Socket.IO) with no build step, so any host with WebSocket support works. The included `Dockerfile` is ready to use:
+
+```bash
+docker build -t cards-against-everyone .
+docker run -p 3000:3000 -v cae-data:/data cards-against-everyone
+```
+
+On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is picked up automatically) and mount a persistent volume at `/data` so community cards survive restarts.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `PORT` | `3000` | HTTP port |
+| `DATA_DIR` | `./data` | Where community cards (`community.json`) are saved |
+| `NODE_ENV` | | Set to `production` to turn off the developer tools |
+| `DEV_KEY` | | Turns the developer tools back on in production for whoever opens `/?dev=<key>` |
+
+Games live in memory: restarting the server ends the games in progress (community cards are kept).
+
+---
+
+## Development
+
+```bash
+npm run dev    # restarts the server when server files change
+npm test       # end-to-end tests: simulated players play full games over Socket.IO
+```
+
+**Multi-phone simulator.** Open <http://localhost:3000/dev.html> to see 3–10 phones side by side in one browser window, already in the same room, plus an optional TV screen. Developer tools (a **DEV** button in the game) can also add bots that play automatically, including as Czar.
+
+**How it's built**
+
+| Path | What's there |
+|---|---|
+| `server/index.js` | Express server, Socket.IO events, the community cards API |
+| `server/game.js` | The game itself: rooms, rounds, decks, scoring, and each player's view of the game |
+| `server/library.js` | The live Card Library: room edits, new cards, who's looking at what, edit locks |
+| `server/cards.js` | Card packs and community cards |
+| `server/bots.js` | Bot players for testing |
+| `public/js/app.js` | The whole interface (plain JavaScript modules, no framework, no build step) |
+| `public/js/audio.js` | Music and synthesized sound effects |
+| `public/js/i18n.js` | All interface text, in English and French |
+| `data/packs/` | Card packs (JSON) |
+| `test/` | End-to-end tests |
+
+When adding interface text, add it in both languages in `public/js/i18n.js`.
+
+## Credits and license
+
+- **Cards:** the official cards are from [Cards Against Humanity](https://www.cardsagainsthumanity.com/), used under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), via [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity).
+- **Music:** Kevin MacLeod ([incompetech.com](https://incompetech.com/)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sound effects are generated in the browser.
+- **Font:** [Inter](https://rsms.me/inter/).
+
+This is a non-commercial fan project and is not affiliated with or endorsed by Cards Against Humanity LLC. Because it includes CC BY-NC-SA content, it may not be used commercially.
