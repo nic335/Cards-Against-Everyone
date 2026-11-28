@@ -13,7 +13,14 @@ const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
 app.set('trust proxy', true);
 app.use(express.json({ limit: '10kb' }));
-app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: '1h' }));
+// App files (HTML/JS/CSS) are revalidated on every load (a cheap 304 when unchanged), so phones
+// never keep running an old version after an update. Only the large music files are cached long.
+app.use(express.static(path.join(__dirname, '..', 'public'), {
+  extensions: ['html'],
+  setHeaders(res, file) {
+    res.setHeader('Cache-Control', file.endsWith('.mp3') ? 'public, max-age=604800' : 'no-cache');
+  },
+}));
 
 // ---------- community cards REST API ----------
 const viewerOf = (req) => String(req.get('x-device-id') || '');
