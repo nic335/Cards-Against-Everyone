@@ -1030,6 +1030,10 @@ function Library() {
       <button class="btn small accent" id="new">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('newCard'))}</button>
     </div>
     <div class="lib-here" id="here"></div>
+    <div class="lib-livebar hidden" id="livebar">
+      <div class="lib-livebar-title"><span class="dot"></span>${esc(t('liveNow'))}</div>
+      <div class="lib-live-row" id="liverow"></div>
+    </div>
     <input class="input" id="q" type="search" autocomplete="off" placeholder="${esc(t('searchCards'))}">
     <div class="filters" id="filters">${LIB_FILTERS.map(([k, s]) => `<button class="chip ${k ? '' : 'on'}" data-f="${k}">${esc(t(s))}</button>`).join('')}</div>
     <p class="lib-count muted" id="count"></p>
@@ -1111,14 +1115,21 @@ function Library() {
     const others = othersHere();
     const byKey = new Map();
     for (const p of others) if (p.key) byKey.set(p.key, [...(byKey.get(p.key) || []), p]);
-    const filtered = lib.cards.filter(matches);
-    // Cards someone is looking at or editing float to the top, right after cards being written.
-    const live = filtered.filter((c) => byKey.has(c.key));
-    const rest = filtered.filter((c) => !byKey.has(c.key));
-    const items = [
-      ...others.filter((p) => p.mode === 'create' && (!f.type || f.type === p.type || f.type === 'changed')).map((p) => ({ id: `ghost:${p.playerId}`, ghost: p })),
-      ...[...live, ...rest].slice(0, f.limit).map((c) => ({ id: c.key, card: c, watchers: byKey.get(c.key) || [] })),
+    // "Live now": every card someone else is writing, editing or looking at, pinned on screen
+    // whatever the search or filter, so activity is visible without scrolling.
+    const rank = (ws) => (ws.some((p) => p.mode === 'edit') ? 0 : 1);
+    const liveItems = [
+      ...others.filter((p) => p.mode === 'create').map((p) => ({ id: `ghost:${p.playerId}`, ghost: p })),
+      ...lib.cards.filter((c) => byKey.has(c.key))
+        .map((c) => ({ id: c.key, card: c, watchers: byKey.get(c.key) }))
+        .sort((a, b) => rank(a.watchers) - rank(b.watchers)),
     ];
+    keyed($('#liverow', el), liveItems, (i) => i.id, createItem, updateItem);
+    $('#livebar', el).classList.toggle('hidden', !liveItems.length);
+
+    // The grid keeps its order so cards never jump around under your finger.
+    const filtered = lib.cards.filter(matches);
+    const items = filtered.slice(0, f.limit).map((c) => ({ id: c.key, card: c, watchers: byKey.get(c.key) || [] }));
     keyed(grid, items, (i) => i.id, createItem, updateItem);
     const shown = Math.min(filtered.length, f.limit);
     $('#count', el).textContent = filtered.length ? t('cardsShown', shown, filtered.length) : t('noCardsFound');
