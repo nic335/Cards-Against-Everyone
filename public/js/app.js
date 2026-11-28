@@ -183,8 +183,13 @@ function render() {
 }
 window.addEventListener('hashchange', render);
 
+const STYLE_KEYS = Object.keys(audio.STYLES);
+const styleName = (k) => t(`style_${k}`);
+const styleOptions = (selected) => STYLE_KEYS.map((k) => `<option value="${k}" ${k === selected ? 'selected' : ''}>${esc(styleName(k))}</option>`).join('');
+
 function sceneMusic() {
   if (!state) { audio.setScene(null); return; }
+  audio.setRoomStyle(state.settings?.musicStyle);
   const ph = state.phase;
   const scene = ph === 'lobby' ? 'lobby' : ph === 'playing' ? 'playing' : ph === 'gameOver' && !holdingFinal() ? 'gameover' : 'judging';
   audio.setScene(scene, state.screens || 0);
@@ -234,6 +239,7 @@ function soundButton(id = 'sound') {
 }
 
 function soundSheet() {
+  let offRelabel = () => {};
   sheet(`<h3>${esc(t('sound'))}</h3>
     <div class="setting" style="display:block">
       <div class="s-label"><b>${esc(t('music'))}</b><small>${esc(t('musicAutoDesc'))}</small></div>
@@ -241,17 +247,29 @@ function soundSheet() {
         <button data-m="auto">${esc(t('musicAuto'))}</button><button data-m="on">${esc(t('on'))}</button><button data-m="off">${esc(t('off'))}</button>
       </div>
     </div>
+    <div class="setting"><div class="s-label"><b>${esc(t('myMusic'))}</b><small>${esc(t('myMusicDesc'))}</small></div>
+      <select class="select" id="mystyle"><option value="room">${esc(t('styleRoom', styleName(audio.getRoomStyle())))}</option>${styleOptions(audio.settings.style)}</select></div>
+    ${state?.me && state.hostId === state.me.id ? `<div class="setting"><div class="s-label"><b>${esc(t('roomMusic'))}</b><small>${esc(t('roomMusicDesc'))}</small></div>
+      <select class="select" id="roomstyle">${styleOptions(state.settings.musicStyle)}</select></div>` : ''}
     <div class="setting"><div class="s-label"><b>${esc(t('sfx'))}</b></div>
       <label class="switch"><input type="checkbox" id="sfx" ${audio.settings.sfx ? 'checked' : ''}><span></span></label></div>
     <div class="setting"><div class="s-label"><b>${esc(t('volume'))}</b></div>
       <input type="range" class="range" id="vol" min="0" max="1" step="0.05" value="${audio.settings.volume}"></div>
     <p class="fineprint">${esc(t('musicCredit'))}</p>`, (el) => {
+    const mine = $('#mystyle', el);
+    mine.value = audio.STYLES[audio.settings.style] ? audio.settings.style : 'room';
+    mine.onchange = () => { audio.unlock(); audio.save({ style: mine.value }); };
+    const roomSel = $('#roomstyle', el);
+    if (roomSel) roomSel.onchange = () => { audio.unlock(); act('music:style', { style: roomSel.value }); };
+    // Keep the "Room's choice (…)" label current if the host changes it while this is open.
+    const relabel = () => { mine.options[0].textContent = t('styleRoom', styleName(audio.getRoomStyle())); };
+    offRelabel = audio.onChange(relabel);
     const sync = () => el.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === audio.settings.music));
     sync();
     el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { audio.unlock(); audio.save({ music: b.dataset.m }); sync(); }; });
     $('#sfx', el).onchange = (e) => { audio.save({ sfx: e.target.checked }); audio.sfx('select'); };
     $('#vol', el).oninput = (e) => audio.save({ volume: +e.target.value });
-  }).then(() => { const b = $('#sound'); if (b) b.outerHTML = soundButton(); bindSound(); });
+  }).then(() => { offRelabel(); const b = $('#sound'); if (b) b.outerHTML = soundButton(); bindSound(); });
 }
 function bindSound(root = document) { const b = $('#sound', root); if (b) b.onclick = soundSheet; }
 
@@ -479,6 +497,8 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('cardEditing'))}</b><small>${esc(t('cardEditingDesc'))}</small></div>${sw('cardEditing')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('roomMusic'))}</b><small>${esc(t('roomMusicDesc'))}</small></div>
+        <select class="select" data-music ${dis}>${styleOptions(s.musicStyle)}</select></div>
       <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b></div>
         ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
           ${list.map((p) => `<button class="pack ${s.packs.includes(p.id) ? 'on' : ''}" ${dis} data-pack="${p.id}">
@@ -493,6 +513,7 @@ function Lobby() {
       };
     });
     box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
+    $('[data-music]', box).onchange = (e) => { audio.unlock(); send({ musicStyle: e.target.value }); };
     box.querySelectorAll('[data-pack]').forEach((b) => {
       b.onclick = () => {
         const id = b.dataset.pack;

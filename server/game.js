@@ -3,6 +3,8 @@ const cards = require('./cards');
 const { RoomLibrary } = require('./library');
 
 const RANDO_ID = 'rando';
+// Music styles a room can pick (the tracks for each live in public/js/audio.js).
+const MUSIC_STYLES = ['classic', 'lounge', 'arcade', 'chill', 'silly', 'edm', 'vibes'];
 const MAX_PLAYERS = 16;
 const ROUND_END_DELAY = 8000;
 const CZAR_GRACE = 25000;
@@ -50,6 +52,7 @@ class Room {
       rando: false,
       redraw: true,
       cardEditing: false,
+      musicStyle: 'classic',
     };
     this.library = new RoomLibrary(this, GameError);
     this.lastActive = Date.now();
@@ -197,9 +200,18 @@ class Room {
       rando: s.rando === undefined ? this.settings.rando : !!s.rando,
       redraw: s.redraw === undefined ? this.settings.redraw : !!s.redraw,
       cardEditing: s.cardEditing === undefined ? this.settings.cardEditing : !!s.cardEditing,
+      musicStyle: MUSIC_STYLES.includes(s.musicStyle) ? s.musicStyle : this.settings.musicStyle,
     };
     if (!this.settings.cardEditing) for (const pid of [...this.library.presence.keys()]) this.library.leave(pid);
     if (typeof s.lang === 'string' && cards.LANGS.includes(s.lang)) this.lang = s.lang;
+    this.touch();
+  }
+
+  // The room's music can change at any time (unlike the other settings, which lock once the game starts).
+  setMusicStyle(by, style) {
+    this.requireHost(by);
+    if (!MUSIC_STYLES.includes(style)) throw new GameError('invalid');
+    this.settings = { ...this.settings, musicStyle: style };
     this.touch();
   }
 
@@ -544,4 +556,4 @@ class RoomManager {
   }
 }
 
-module.exports = { Room, RoomManager, GameError, RANDO_ID };
+module.exports = { Room, RoomManager, GameError, RANDO_ID, MUSIC_STYLES };

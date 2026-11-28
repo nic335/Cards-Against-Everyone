@@ -217,6 +217,7 @@ io.on('connection', (socket) => {
   handle('room:leave', () => { current(); leaveCurrent(); });
 
   handle('settings:update', (s) => { const { room, pid } = current(); room.updateSettings(pid, s); sendPresence(room); });
+  handle('music:style', ({ style }) => { const { room, pid } = current(); room.setMusicStyle(pid, style); });
   handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
   handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
   handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });

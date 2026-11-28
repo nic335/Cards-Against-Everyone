@@ -1,10 +1,17 @@
-// Music: Kevin MacLeod (incompetech.com), CC BY 4.0. Sound effects are synthesized with Web Audio.
-const TRACKS = {
-  lobby: { src: '/audio/lobby.mp3', vol: 0.55 },
-  playing: { src: '/audio/playing.mp3', vol: 0.45 },
-  judging: { src: '/audio/judging.mp3', vol: 0.5 },
-  gameover: { src: '/audio/gameover.mp3', vol: 0.55 },
+// Music: Kevin MacLeod (incompetech.com), CC BY 4.0 (titles in README "Credits").
+// Each style has one track per part of the game. Files live in /audio/tracks/<name>.mp3,
+// loudness-matched, so a track shared by two styles is downloaded once.
+// Sound effects are synthesized with Web Audio.
+export const STYLES = {
+  classic: { lobby: 'local-forecast-elevator', playing: 'fluffing-a-duck', judging: 'sneaky-snitch', gameover: 'monkeys-spinning-monkeys' },
+  lounge: { lobby: 'lobby-time', playing: 'bossa-antigua', judging: 'investigations', gameover: 'easy-lemon' },
+  arcade: { lobby: 'pixelland', playing: 'itty-bitty-8-bit', judging: '8bit-dungeon-boss', gameover: 'pixel-peeker-polka-faster' },
+  chill: { lobby: 'wallpaper', playing: 'carefree', judging: 'hackbeat', gameover: 'sidewalk-shade' },
+  silly: { lobby: 'scheming-weasel-faster', playing: '8bit-dungeon-level', judging: 'investigations', gameover: 'carefree' },
+  edm: { lobby: 'electrodoodle', playing: 'pamgaea', judging: 'ouroboros', gameover: 'raving-energy' },
+  vibes: { lobby: 'life-of-riley', playing: 'feelin-good', judging: 'funky-chunk', gameover: 'beachfront-celebration' },
 };
+const SCENE_VOL = { lobby: 0.55, playing: 0.45, judging: 0.5, gameover: 0.55 };
 const FADE = 1.2;
 
 let ctx = null;
@@ -17,7 +24,17 @@ let wantMusic = false;
 let currentTrack = null;
 const listeners = new Set();
 
-export const settings = { music: 'auto', sfx: true, volume: 0.8 };
+// style: 'room' follows the room's music style; any key of STYLES is this player's own choice.
+export const settings = { music: 'auto', sfx: true, volume: 0.8, style: 'room' };
+let roomStyle = 'classic';
+export const getRoomStyle = () => roomStyle;
+export const currentStyle = () => (STYLES[settings.style] ? settings.style : STYLES[roomStyle] ? roomStyle : 'classic');
+export function setRoomStyle(style) {
+  if (!STYLES[style] || style === roomStyle) return;
+  roomStyle = style;
+  refreshMusic();
+  listeners.forEach((fn) => fn());
+}
 
 export function configure(opts) {
   key = opts.key || key;
@@ -36,7 +53,8 @@ export function save(patch) {
   refreshMusic();
   listeners.forEach((fn) => fn());
 }
-export const onChange = (fn) => listeners.add(fn);
+// Returns a function that removes the listener.
+export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const isUnlocked = () => !!ctx && ctx.state === 'running';
 
 function ensureCtx() {
@@ -73,7 +91,7 @@ export function unlock() {
 // ---------- music ----------
 function player(name) {
   if (players[name]) return players[name];
-  const el = new Audio(TRACKS[name].src);
+  const el = new Audio(`/audio/tracks/${name}.mp3`);
   el.loop = true;
   el.preload = 'none';
   el.crossOrigin = 'anonymous';
@@ -101,7 +119,8 @@ export function setScene(next, screensConnected = 0) {
 function refreshMusic() {
   wantMusic = !!scene && musicEnabled(lastScreens);
   if (!ctx || ctx.state !== 'running') return;
-  const target = wantMusic ? scene : null;
+  // Players are keyed by track, so switching style crossfades to the new style's track for this scene.
+  const target = wantMusic ? STYLES[currentStyle()][scene] : null;
   if (target === currentTrack) return;
   const now = ctx.currentTime;
   for (const [name, p] of Object.entries(players)) {
@@ -119,7 +138,7 @@ function refreshMusic() {
   p.el.play().catch(() => { currentTrack = null; });
   p.gain.gain.cancelScheduledValues(now);
   p.gain.gain.setValueAtTime(p.gain.gain.value, now);
-  p.gain.gain.linearRampToValueAtTime(TRACKS[target].vol, now + FADE);
+  p.gain.gain.linearRampToValueAtTime(SCENE_VOL[scene] ?? 0.5, now + FADE);
 }
 
 export function duck(seconds = 2, level = 0.25) {

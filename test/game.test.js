@@ -310,3 +310,24 @@ test('card library changes reach the decks (before and during a game)', () => {
   assert.strictEqual(plain.library.deckCards().black.length, blacks.length);
   plain.destroy();
 });
+
+test('room music style: host picks it, everyone gets it, it can change mid-game', async () => {
+  const [a, b, c] = [client(), client(), client()];
+  const created = await a.call('room:create', { name: 'Host', lang: 'en' });
+  await b.call('room:join', { code: created.code, name: 'Guest' });
+  await c.call('room:join', { code: created.code, name: 'Third' });
+  await until(() => b.state);
+  assert.strictEqual(b.state.settings.musicStyle, 'classic', 'classic by default');
+
+  assert.ok((await a.call('settings:update', { ...a.state.settings, musicStyle: 'arcade' })).ok);
+  await until(() => b.state.settings.musicStyle === 'arcade');
+  assert.strictEqual((await a.call('settings:update', { ...a.state.settings, musicStyle: 'polka-metal' })).ok, true);
+  assert.strictEqual(a.state.settings.musicStyle, 'arcade', 'unknown styles are ignored');
+
+  assert.strictEqual((await b.call('music:style', { style: 'edm' })).error, 'not_host');
+  assert.strictEqual((await a.call('music:style', { style: 'nope' })).error, 'invalid');
+
+  assert.ok((await a.call('game:start')).ok);
+  assert.ok((await a.call('music:style', { style: 'vibes' })).ok, 'music can change during a game');
+  await until(() => c.state.settings.musicStyle === 'vibes' && c.state.phase === 'playing');
+});

@@ -63,7 +63,7 @@ It runs as one small Node.js server that you host yourself: on your computer for
 **Everything else**
 - 16 official English packs and an original French pack (about 3,800 cards)
 - English and French interface
-- Background music for each part of the game, plus sound effects and vibration (both can be turned off)
+- Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes). The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
 - Built for phones: big touch targets, swipeable hand, and "add to home screen" support
 
 ---
@@ -141,6 +141,7 @@ All settings are chosen by the host in the lobby and locked once the game starts
 | **Rando Cardrissian** | Off | A bot that plays a random card every round. If Rando wins the game, everyone goes home in shame. |
 | **Rebooting the Universe** | On | Spend 1 point to throw away your hand and draw a new one. |
 | **Card editing** | Off | Opens the shared, live [Card Library](#card-library-edit-cards-together-live) for this room. |
+| **Room music** | Classic | The music style every phone and the TV play. The host can also change it mid-game from the Sound menu. Each player can opt out and pick their own style under **My music**. |
 | **Card packs** | Base Set + Community | Any mix of the [packs](#card-packs) below. |
 
 ---
@@ -279,7 +280,17 @@ When adding interface text, add it in both languages in `public/js/i18n.js`.
 ## Credits and license
 
 - **Cards:** the official cards are from [Cards Against Humanity](https://www.cardsagainsthumanity.com/), used under [CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/), via [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity).
-- **Music:** Kevin MacLeod ([incompetech.com](https://incompetech.com/)), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Sound effects are generated in the browser.
+- **Music:** all tracks by Kevin MacLeod ([incompetech.com](https://incompetech.com/)), licensed under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/). Re-encoded to 128 kbps with matched loudness. Sound effects are generated in the browser.
+
+  | Style | Lobby | Playing | Judging | Game over |
+  |---|---|---|---|---|
+  | Classic | Local Forecast – Elevator | Fluffing a Duck | Sneaky Snitch | Monkeys Spinning Monkeys |
+  | Lounge Jazz | Lobby Time | Bossa Antigua | Investigations | Easy Lemon |
+  | 8-bit Arcade | Pixelland | Itty Bitty 8 Bit | 8bit Dungeon Boss | Pixel Peeker Polka – faster |
+  | Chill | Wallpaper | Carefree | Hackbeat | Sidewalk Shade |
+  | Silly Chase | Scheming Weasel (faster) | 8bit Dungeon Level | Investigations | Carefree |
+  | EDM | Electrodoodle | Pamgaea | Ouroboros | Raving Energy |
+  | Good Vibes | Life of Riley | Feelin Good | Funky Chunk | Beachfront Celebration |
 - **Font:** [Inter](https://rsms.me/inter/).
 
 This is a non-commercial fan project and is not affiliated with or endorsed by Cards Against Humanity LLC. Because it includes CC BY-NC-SA content, it may not be used commercially.
