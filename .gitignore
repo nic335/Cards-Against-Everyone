@@ -1,0 +1,4 @@
+node_modules/
+data/community.json
+data/community.json.tmp
+.env

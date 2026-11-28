@@ -1,0 +1,1096 @@
+import { t, tErr, getLang, setLang } from './i18n.js';
+import { burst } from './confetti.js';
+import * as audio from './audio.js';
+import {
+  $, esc, h, vibrate, randomId, ICONS, avatar, hashStr, blackHTML, cardHTML, backHTML, setBlackAnswers,
+  keyed, createSub, updateSub, toast, sheet, confirmSheet, promptSheet,
+} from './ui.js';
+
+// ---------- seats (several independent players in one browser, for the dev simulator) ----------
+const params = new URLSearchParams(location.search);
+const SEAT = params.get('seat');
+const WATCH = params.get('watch')?.toUpperCase() || null;
+const prefix = SEAT ? `cae.s${SEAT}.` : 'cae.';
+const ls = {
+  get: (k) => localStorage.getItem(prefix + k),
+  set: (k, v) => localStorage.setItem(prefix + k, v),
+  del: (k) => localStorage.removeItem(prefix + k),
+};
+if (params.has('dev')) ls.set('dev', JSON.stringify({ key: params.get('dev') || '' }));
+
+const store = {
+  get name() { return ls.get('name') || ''; },
+  set name(v) { ls.set('name', v); },
+  get session() { try { return JSON.parse(ls.get('session')); } catch { return null; } },
+  set session(v) { if (v) ls.set('session', JSON.stringify(v)); else ls.del('session'); },
+  get device() {
+    let d = ls.get('device');
+    if (!d) { d = randomId(); ls.set('device', d); }
+    return d;
+  },
+  get dev() { try { return JSON.parse(ls.get('dev')); } catch { return null; } },
+};
+
+audio.configure({ key: `${prefix}audio`, screen: !!WATCH, muted: params.get('mute') === '1' });
+
+function setUrl(mut) {
+  const u = new URL(location.href);
+  mut(u.searchParams);
+  ['name', 'create', 'join', 'bots', 'mute'].forEach((k) => u.searchParams.delete(k));
+  history.replaceState(null, '', u);
+}
+
+// ---------- socket ----------
+const socket = io({ transports: ['websocket', 'polling'] });
+let state = null;
+let prevState = null;
+let watchError = null;
+const dev = { enabled: false };
+
+function emit(event, payload = {}) {
+  return new Promise((resolve) => {
+    socket.timeout(8000).emit(event, payload, (err, res) => resolve(err ? { ok: false, error: 'network' } : res));
+  });
+}
+async function act(event, payload) {
+  const res = await emit(event, payload);
+  if (!res.ok) { toast(tErr(res.error), 'err'); vibrate(80); audio.sfx('error'); }
+  return res;
+}
+function onJoined(res) {
+  store.session = { code: res.code, token: res.token };
+  setUrl((p) => p.set('room', res.code));
+  if (window.parent !== window) window.parent.postMessage({ type: 'cae:joined', seat: SEAT, code: res.code }, location.origin);
+}
+
+let autoTried = false;
+async function autoJoin() {
+  if (autoTried || state) return;
+  autoTried = true;
+  const name = params.get('name');
+  if (!name) return;
+  store.name = name;
+  let res = null;
+  if (params.get('create')) res = await act('room:create', { name, lang: getLang() });
+  else if (params.get('join')) res = await act('room:join', { name, code: params.get('join') });
+  if (!res?.ok) return;
+  onJoined(res);
+  if (params.get('bots')) await act('dev:addBots', { count: +params.get('bots') });
+}
+
+socket.on('connect', async () => {
+  $('#conn').classList.add('hidden');
+  if (store.dev) {
+    const r = await emit('dev:auth', { key: store.dev.key });
+    dev.enabled = r.ok;
+    if (!r.ok && params.has('dev')) toast(tErr(r.error), 'err');
+    renderDevButton();
+  }
+  if (WATCH) {
+    const r = await emit('room:watch', { code: WATCH });
+    watchError = r.ok ? null : r.error;
+    render();
+    return;
+  }
+  const s = store.session;
+  if (s) {
+    const res = await emit('room:resume', s);
+    if (res.ok) return;
+    store.session = null; state = null; render();
+  }
+  autoJoin();
+});
+socket.on('disconnect', () => { const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden'); });
+socket.on('state', (s) => { prevState = state; state = s; render(); });
+socket.on('kicked', ({ reason }) => {
+  store.session = null; state = null; render();
+  toast(reason === 'other_device' ? t('otherDevice') : t('kicked'), 'err');
+});
+
+// ---------- rendering ----------
+let current = null; // { key, el, update }
+const ui = { selected: [], blanks: {}, focusSub: null, peek: null, packs: null, round: 0 };
+const SUSPENSE_MS = 1900;
+const FINAL_HOLD_MS = 3200;
+const fx = { suspenseUntil: 0, finalUntil: 0 };
+const revealReady = () => Date.now() >= fx.suspenseUntil;
+const holdingFinal = () => state?.phase === 'gameOver' && !!state.winner && Date.now() < fx.finalUntil;
+const quipFor = (s) => { const q = t('quips'); return q[hashStr(`${s.code}|${s.round}|${s.winner?.name}`) % q.length]; };
+
+function screenKey() {
+  if (WATCH) return 'stream';
+  if (location.hash === '#/workshop') return 'workshop';
+  if (!state) return 'home';
+  if (state.phase === 'lobby') return 'lobby';
+  if (state.phase === 'gameOver' && !holdingFinal()) return 'over';
+  return 'game';
+}
+
+const screens = { home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream };
+
+function render() {
+  // Start the drumroll before drawing, so the first frame with a winner still hides it.
+  if (state?.winner && prevState && prevState !== state && !prevState.winner) startSuspense(state.phase === 'gameOver');
+  const key = screenKey();
+  if (!current || current.key !== key) {
+    const app = $('#app');
+    const scr = screens[key]();
+    app.replaceChildren(scr.el);
+    current = { key, ...scr };
+    window.scrollTo(0, 0);
+  }
+  current.update?.();
+  effects();
+}
+window.addEventListener('hashchange', render);
+
+function sceneMusic() {
+  if (!state) { audio.setScene(null); return; }
+  const ph = state.phase;
+  const scene = ph === 'lobby' ? 'lobby' : ph === 'playing' ? 'playing' : ph === 'gameOver' && !holdingFinal() ? 'gameover' : 'judging';
+  audio.setScene(scene, state.screens || 0);
+}
+audio.onChange(sceneMusic);
+
+function startSuspense(final) {
+  fx.suspenseUntil = Date.now() + SUSPENSE_MS;
+  fx.finalUntil = final ? fx.suspenseUntil + FINAL_HOLD_MS : 0;
+  audio.duck(SUSPENSE_MS / 1000 + 3, 0.2);
+  audio.sfx('drumroll', SUSPENSE_MS / 1000 - 0.05);
+  setTimeout(() => {
+    const w = state?.winner;
+    const mine = !!w && w.playerId === state?.me?.id;
+    audio.sfx(w?.playerId === 'rando' ? 'sad' : 'fanfare');
+    burst(final ? 320 : mine || WATCH ? 220 : 90);
+    vibrate(mine ? [60, 40, 120] : 40);
+    render();
+  }, SUSPENSE_MS);
+  if (final) setTimeout(() => { burst(260); render(); }, SUSPENSE_MS + FINAL_HOLD_MS);
+}
+
+function effects() {
+  sceneMusic();
+  if (!state || !prevState || prevState === state) return;
+  const p = prevState;
+  prevState = state;
+  const meId = state.me?.id;
+  if (state.players.length > p.players.length) audio.sfx('pop');
+  if (state.phase === 'playing' && state.round !== p.round) {
+    audio.sfx('deal');
+    if (state.czarId === meId) { audio.sfx('czar'); vibrate([30, 60, 30]); }
+  } else if (state.phase === 'playing' && state.submissionCount > p.submissionCount) {
+    audio.sfx(WATCH ? 'deal' : 'tap');
+  }
+  if (state.phase === 'judging' && p.phase === 'playing') {
+    audio.sfx('submitDone');
+    if (state.czarId === meId) vibrate([40, 40, 40]);
+  }
+}
+
+// ---------- sound & dev sheets ----------
+function soundButton(id = 'sound') {
+  const on = audio.settings.sfx || audio.settings.music !== 'off';
+  return `<button class="icon-btn" id="${id}" aria-label="${esc(t('sound'))}">${on ? ICONS.sound : ICONS.mute}</button>`;
+}
+
+function soundSheet() {
+  sheet(`<h3>${esc(t('sound'))}</h3>
+    <div class="setting" style="display:block">
+      <div class="s-label"><b>${esc(t('music'))}</b><small>${esc(t('musicAutoDesc'))}</small></div>
+      <div class="segmented" id="music" style="margin-top:10px">
+        <button data-m="auto">${esc(t('musicAuto'))}</button><button data-m="on">${esc(t('on'))}</button><button data-m="off">${esc(t('off'))}</button>
+      </div>
+    </div>
+    <div class="setting"><div class="s-label"><b>${esc(t('sfx'))}</b></div>
+      <label class="switch"><input type="checkbox" id="sfx" ${audio.settings.sfx ? 'checked' : ''}><span></span></label></div>
+    <div class="setting"><div class="s-label"><b>${esc(t('volume'))}</b></div>
+      <input type="range" class="range" id="vol" min="0" max="1" step="0.05" value="${audio.settings.volume}"></div>
+    <p class="fineprint">${esc(t('musicCredit'))}</p>`, (el) => {
+    const sync = () => el.querySelectorAll('[data-m]').forEach((b) => b.classList.toggle('on', b.dataset.m === audio.settings.music));
+    sync();
+    el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { audio.unlock(); audio.save({ music: b.dataset.m }); sync(); }; });
+    $('#sfx', el).onchange = (e) => { audio.save({ sfx: e.target.checked }); audio.sfx('select'); };
+    $('#vol', el).oninput = (e) => audio.save({ volume: +e.target.value });
+  }).then(() => { const b = $('#sound'); if (b) b.outerHTML = soundButton(); bindSound(); });
+}
+function bindSound(root = document) { const b = $('#sound', root); if (b) b.onclick = soundSheet; }
+
+function openStream() { window.open(`/?watch=${state.code}`, '_blank', 'noopener'); }
+
+function renderDevButton() {
+  let b = $('#devbtn');
+  if (!dev.enabled || WATCH) { b?.remove(); return; }
+  if (!b) {
+    b = h('<button id="devbtn" class="dev-pill">DEV</button>');
+    b.onclick = devSheet;
+    document.body.appendChild(b);
+  }
+}
+
+function devSheet() {
+  const inRoom = !!state?.me;
+  sheet(`<h3>${esc(t('devTools'))}</h3>
+    ${inRoom ? `<p class="muted" style="margin-top:-6px">${esc(t('devHint'))}</p>
+      <div class="row" style="flex-wrap:wrap">
+        <button class="btn small" data-add="1">${esc(t('addBots', 1))}</button>
+        <button class="btn small" data-add="3">${esc(t('addBots', 3))}</button>
+        <button class="btn small danger" data-rm>${esc(t('removeBots'))}</button>
+      </div>
+      <div class="setting" style="display:block;margin-top:12px"><div class="s-label"><b>${esc(t('botSpeed'))}</b></div>
+        <div class="segmented" style="margin-top:8px">${['fast', 'normal', 'slow'].map((s) => `<button data-speed="${s}" class="${state.simSpeed === s ? 'on' : ''}">${esc(t(s))}</button>`).join('')}</div>
+      </div>` : `<button class="btn primary block" data-solo>${esc(t('soloTest'))}</button>`}
+    <div class="stack" style="margin-top:14px">
+      ${inRoom ? `<button class="btn block" data-stream>${ICONS.tv.replace('<svg', '<svg width="18" height="18"')} ${esc(t('openStream'))}</button>` : ''}
+      <a class="btn block" href="/dev.html" target="_blank">${esc(t('simulator'))}</a>
+    </div>`, (el, close) => {
+    el.querySelectorAll('[data-add]').forEach((b) => { b.onclick = () => act('dev:addBots', { count: +b.dataset.add }); });
+    $('[data-rm]', el)?.addEventListener('click', () => act('dev:removeBots'));
+    el.querySelectorAll('[data-speed]').forEach((b) => {
+      b.onclick = async () => {
+        await act('dev:speed', { speed: b.dataset.speed });
+        el.querySelectorAll('[data-speed]').forEach((x) => x.classList.toggle('on', x === b));
+      };
+    });
+    $('[data-stream]', el)?.addEventListener('click', openStream);
+    $('[data-solo]', el)?.addEventListener('click', async () => {
+      const res = await act('room:create', { name: store.name || 'Dev', lang: getLang() });
+      if (!res.ok) return;
+      onJoined(res);
+      await act('dev:addBots', { count: 3 });
+      close();
+    });
+  });
+}
+
+// ---------- Home ----------
+function Home() {
+  const fr = getLang() === 'fr';
+  const words = t('appName').split(' ');
+  const el = h(`<div class="screen home">
+    <div class="row">
+      ${soundButton()}
+      <div class="spacer"></div>
+      <div class="lang-toggle"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
+    </div>
+    <div class="fan">
+      ${cardHTML({ type: 'white', text: fr ? 'Une raclette à 3 h du matin.' : 'A disappointing birthday party.' })}
+      ${cardHTML({ type: 'black', text: fr ? 'Ce soir, entre amis : _.' : 'What ruins friendships faster than _?' })}
+      ${cardHTML({ type: 'white', text: fr ? 'Ce jeu de cartes.' : 'This card game.' })}
+    </div>
+    <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+    <p class="tagline">${esc(t('tagline'))}</p>
+    <div class="stack">
+      <input class="input" id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(t('yourName'))}" value="${esc(store.name)}">
+      <button class="btn primary block" id="create">${esc(t('createGame'))}</button>
+      <div class="divider">${esc(t('or'))}</div>
+      <div class="row">
+        <input class="input code grow" id="code" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="${esc(t('roomCode'))}" value="${esc(params.get('room') || '')}">
+        <button class="btn accent" id="join">${esc(t('joinGame'))}</button>
+      </div>
+    </div>
+    <a class="workshop-link" href="#/workshop">
+      <div class="mini-cards"><span></span><span></span></div>
+      <div><b>${esc(t('workshop'))}</b><small>${esc(t('workshopDesc'))}</small></div>
+    </a>
+    <p class="fineprint">${esc(t('license'))}</p>
+  </div>`);
+
+  el.querySelectorAll('[data-lang]').forEach((b) => {
+    b.classList.toggle('on', b.dataset.lang === getLang());
+    b.onclick = () => { setLang(b.dataset.lang); current = null; render(); };
+  });
+  const nameIn = $('#name', el);
+  const codeIn = $('#code', el);
+  const getName = () => {
+    const n = nameIn.value.trim();
+    if (!n) { toast(tErr('name_required'), 'err'); nameIn.focus(); return null; }
+    store.name = n;
+    return n;
+  };
+  $('#create', el).onclick = async (e) => {
+    const name = getName(); if (!name) return;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    const res = await act('room:create', { name, lang: getLang() });
+    btn.disabled = false;
+    if (res.ok) onJoined(res);
+  };
+  const join = async () => {
+    const name = getName(); if (!name) return;
+    const code = codeIn.value.trim().toUpperCase();
+    if (code.length !== 4) { codeIn.focus(); return; }
+    const res = await act('room:join', { name, code });
+    if (res.ok) onJoined(res);
+  };
+  $('#join', el).onclick = join;
+  codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
+  if (params.get('room') && !store.name) setTimeout(() => nameIn.focus(), 400);
+  bindSound(el);
+  return { el };
+}
+
+// ---------- Lobby ----------
+async function loadPacks(force) {
+  if (!ui.packs || force) ui.packs = await fetch('/api/packs').then((r) => r.json()).catch(() => []);
+  return ui.packs;
+}
+
+async function leaveGame() {
+  if (!(await confirmSheet(t('leaveConfirm')))) return;
+  await emit('room:leave');
+  store.session = null; state = null;
+  setUrl((p) => p.delete('room'));
+  render();
+}
+
+function inviteLink() { return `${location.origin}/?room=${state.code}`; }
+async function share() {
+  const url = inviteLink();
+  if (navigator.share) {
+    try { await navigator.share({ title: t('appName'), text: `${t('appName')} — ${state.code}`, url }); return; } catch { /* cancelled */ }
+  }
+  try { await navigator.clipboard.writeText(url); toast(t('copied')); } catch { await promptSheet(t('shareInvite'), url); }
+}
+
+function playerChip(p, { kick } = {}) {
+  const isMe = p.id === state.me?.id;
+  const tags = [
+    p.id === state.hostId ? `<span class="tag">${esc(t('host'))}</span>` : '',
+    p.isBot || p.sim ? '<span class="tag bot">BOT</span>' : '',
+    !p.connected ? `<span class="muted" style="font-size:12px">${esc(t('disconnected'))}</span>` : '',
+  ].join('');
+  const x = kick && !isMe && !p.isBot ? `<button class="x" data-kick="${p.id}" aria-label="${esc(t('kick'))}">×</button>` : '';
+  return `<div class="player-chip ${p.connected ? '' : 'off'}">${avatar(p.name)}<span>${esc(p.name)}${isMe ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>${tags}${x}</div>`;
+}
+
+function bindKicks(container) {
+  container.querySelectorAll('[data-kick]').forEach((b) => {
+    b.onclick = async (e) => {
+      e.stopPropagation();
+      const p = state.players.find((x) => x.id === b.dataset.kick);
+      if (p && await confirmSheet(t('kickConfirm', p.name))) act('player:kick', { playerId: p.id });
+    };
+  });
+}
+
+function Lobby() {
+  const el = h(`<div class="screen">
+    <div class="topbar">
+      <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
+      <h2>${esc(t('lobby'))}</h2>
+      ${soundButton()}
+      <button class="btn small" id="add">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('addCard'))}</button>
+    </div>
+    <div class="room-code-wrap">
+      <small>${esc(t('roomCode'))}</small>
+      <div class="room-code">${state.code.split('').map((c) => `<span>${c}</span>`).join('')}</div>
+      <button class="btn small accent" id="share">${ICONS.share.replace('<svg', '<svg width="16" height="16"')} ${esc(t('shareInvite'))}</button>
+    </div>
+    <div class="stack">
+      <div class="panel"><h3>${esc(t('players'))} <span id="pcount"></span></h3><div class="player-list" id="players"></div></div>
+      <div class="panel stream-panel">
+        <div class="row">
+          <div class="stream-icon">${ICONS.tv}</div>
+          <div class="grow"><b>${esc(t('streamScreen'))}</b><small class="muted" id="screens">${esc(t('streamScreenDesc'))}</small></div>
+          <button class="btn small" id="stream">${esc(t('openStream'))}</button>
+        </div>
+      </div>
+      <div class="panel" id="settings"></div>
+    </div>
+    <div class="lobby-actions" id="actions"></div>
+  </div>`);
+  bindSound(el);
+  $('#stream', el).onclick = openStream;
+  $('#leave', el).onclick = leaveGame;
+  $('#share', el).onclick = share;
+  $('#add', el).onclick = () => { location.hash = '#/workshop'; };
+  let lastSettingsKey = '';
+  loadPacks(true).then(() => { lastSettingsKey = ''; update(); });
+
+  function send(patch) { act('settings:update', { ...state.settings, ...patch }); }
+
+  function renderSettings() {
+    const s = state.settings;
+    const isHost = state.hostId === state.me?.id;
+    const dis = isHost ? '' : 'disabled';
+    const packs = ui.packs || [];
+    const groups = [
+      [t('communityPacks'), packs.filter((p) => p.community)],
+      ['English', packs.filter((p) => !p.community && p.lang === 'en')],
+      ['Français', packs.filter((p) => !p.community && p.lang === 'fr')],
+    ].filter(([, list]) => list.length);
+    const stepper = (key, min, max) => `<div class="stepper">
+        <button ${dis} data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}">−</button><span>${s[key]}</span>
+        <button ${dis} data-step="${key}" data-d="1" data-min="${min}" data-max="${max}">+</button></div>`;
+    const sw = (key) => `<label class="switch"><input type="checkbox" ${dis} data-switch="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
+    const box = $('#settings', el);
+    box.innerHTML = `<h3>${esc(t('settings'))}</h3>
+      <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('handSize'))}</b></div>${stepper('handSize', 5, 12)}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('blanks'))}</b></div>${stepper('blanks', 0, 50)}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
+      <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b></div>
+        ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
+          ${list.map((p) => `<button class="pack ${s.packs.includes(p.id) ? 'on' : ''}" ${dis} data-pack="${p.id}">
+            <b>${esc(p.name)}${p.community ? ` · ${p.lang.toUpperCase()}` : ''}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
+        </div></div>`).join('')}
+      </div>`;
+    box.querySelectorAll('[data-step]').forEach((b) => {
+      b.onclick = () => {
+        const k = b.dataset.step;
+        const v = Math.min(+b.dataset.max, Math.max(+b.dataset.min, s[k] + +b.dataset.d));
+        if (v !== s[k]) send({ [k]: v });
+      };
+    });
+    box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
+    box.querySelectorAll('[data-pack]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.pack;
+        b.classList.toggle('on');
+        send({ packs: s.packs.includes(id) ? s.packs.filter((x) => x !== id) : [...s.packs, id] });
+      };
+    });
+  }
+
+  function update() {
+    if (!state) return;
+    const isHost = state.hostId === state.me?.id;
+    const list = $('#players', el);
+    keyed(list, state.players, (p) => `${p.id}:${p.connected}:${p.id === state.hostId}:${isHost}`, (p) => h(playerChip(p, { kick: isHost })));
+    bindKicks(list);
+    $('#pcount', el).textContent = `· ${state.players.length}`;
+    const scr = $('#screens', el);
+    scr.textContent = state.screens ? t('screensConnected', state.screens) : t('streamScreenDesc');
+    scr.classList.toggle('live', !!state.screens);
+    const key = JSON.stringify([state.settings, isHost, !!ui.packs, getLang()]);
+    if (key !== lastSettingsKey) { lastSettingsKey = key; renderSettings(); }
+    const humans = state.players.filter((p) => !p.isBot).length;
+    const enough = humans + (state.settings.rando ? 1 : 0) >= 3;
+    const actions = $('#actions', el);
+    const aKey = `${isHost}:${enough}`;
+    if (actions.dataset.k !== aKey) {
+      actions.dataset.k = aKey;
+      actions.innerHTML = isHost
+        ? `<button class="btn primary block ${enough ? 'pulse' : ''}" id="start" ${enough ? '' : 'disabled'}>${esc(t('startGame'))}</button>
+           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t('needPlayers'))}</div>`}`
+        : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`;
+      const st = $('#start', actions);
+      if (st) st.onclick = () => act('game:start');
+    }
+  }
+  return { el, update };
+}
+
+// ---------- Game ----------
+function Game() {
+  const el = h(`<div class="screen game wide">
+    <div class="game-top">
+      <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
+      <div class="round" id="round"></div>
+      <div class="spacer"></div>
+      ${soundButton()}
+      <button class="score-pill" id="scores"></button>
+    </div>
+    <div class="stage">
+      <div class="black-slot" id="black"></div>
+      <div id="status"></div>
+      <div id="center" style="width:100%;display:flex;flex-direction:column;align-items:center;gap:12px"></div>
+    </div>
+    <div class="hand-area" id="handArea">
+      <div class="hand-hint" id="hint"></div>
+      <div class="hand" id="hand"></div>
+      <div class="hand-actions" id="actions"></div>
+    </div>
+  </div>`);
+  $('#leave', el).onclick = leaveGame;
+  $('#scores', el).onclick = showScores;
+  bindSound(el);
+  let blackKey = '';
+  let centerMode = '';
+  let lastScore = null;
+
+  const me = () => state.me;
+  const isCzar = () => state.czarId === state.me?.id;
+  const isHost = () => state.hostId === state.me?.id;
+  const nameOf = (id) => state.players.find((p) => p.id === id)?.name || '?';
+
+  function focusId() {
+    if (state.phase === 'judging') return isCzar() ? ui.focusSub : ui.peek || state.focusSub;
+    return revealReady() ? state.winner?.submissionId : null;
+  }
+
+  function focusedAnswers() {
+    // The czar's black card also follows the card they just flipped, until they tap one to pick.
+    const id = state.phase === 'judging' && isCzar() ? ui.focusSub || state.focusSub : focusId();
+    const sub = state.submissions.find((s) => s.id === id);
+    return sub?.cards ? sub.cards.map((c) => c.text) : null;
+  }
+
+  function updateBlack() {
+    const slot = $('#black', el);
+    const key = `${state.round}|${state.black?.text}`;
+    if (key !== blackKey) {
+      blackKey = key;
+      slot.innerHTML = cardHTML({ type: 'black', text: state.black.text, pick: state.black.pick, author: state.black.author, cls: 'enter' });
+    }
+    let answers = focusedAnswers();
+    if (!answers && state.phase === 'playing' && ui.selected.length) {
+      answers = ui.selected.map((id) => {
+        const c = me().hand.find((x) => x.id === id);
+        return c ? (c.blank ? ui.blanks[id] || '…' : c.text) : '';
+      });
+      if (answers.length < state.black.pick && state.black.text.includes('_')) {
+        answers = [...answers, ...Array(state.black.pick - answers.length).fill('')];
+      }
+    }
+    setBlackAnswers(slot, state.black, answers);
+  }
+
+  function statusInfo() {
+    const pick = state.black.pick;
+    if (state.phase === 'playing') {
+      if (isCzar()) return [t('youAreCzar'), 'czar'];
+      if (me().submitted) return [t('played'), 'good'];
+      return [t('pickCards', pick), ''];
+    }
+    if (state.phase === 'judging') {
+      if (isCzar()) return [state.submissions.some((s) => !s.revealed) ? t('tapToReveal') : t('tapToPick'), 'czar'];
+      return [t('czarIsJudging', nameOf(state.czarId)), ''];
+    }
+    if (state.winner) {
+      if (!revealReady()) return [t('andTheWinnerIs'), 'suspense'];
+      const mine = state.winner.playerId === me().id;
+      return [mine ? t('youWin') : t('wins', state.winner.name), mine ? 'good' : 'czar', quipFor(state)];
+    }
+    return ['', ''];
+  }
+
+  function updateStatus() {
+    const [text, cls, quip] = statusInfo();
+    const slot = $('#status', el);
+    const k = `${text}|${cls}|${quip}`;
+    if (slot.dataset.k !== k) {
+      slot.dataset.k = k;
+      slot.innerHTML = text ? `<div class="status ${cls}">${esc(text)}</div>${quip ? `<div class="quip">${esc(quip)}</div>` : ''}` : '';
+    }
+  }
+
+  async function onSubTap(id) {
+    const sub = state.submissions.find((s) => s.id === id);
+    if (!sub || state.phase !== 'judging') return;
+    if (!sub.revealed) {
+      if (isCzar()) { vibrate(15); await act('game:reveal', { submissionId: id }); }
+      return;
+    }
+    vibrate(10);
+    audio.sfx('select');
+    if (isCzar()) {
+      ui.focusSub = ui.focusSub === id ? null : id;
+      emit('game:focus', { submissionId: ui.focusSub });
+    } else {
+      ui.peek = (ui.peek || state.focusSub) === id ? null : id;
+      ui.peekBase = state.focusSub;
+    }
+    update();
+  }
+
+  function updateCenter() {
+    const center = $('#center', el);
+    const mode = state.phase === 'playing' ? 'playing' : 'subs';
+    if (mode !== centerMode) {
+      centerMode = mode;
+      center.innerHTML = mode === 'playing'
+        ? '<div class="pile" id="pile"></div><div class="waiting-list" id="waiting"></div><div id="force"></div>'
+        : `<div class="submissions ${state.black.pick > 1 ? 'multi' : ''}" id="subs"></div>`;
+    }
+    if (mode === 'playing') {
+      const pile = $('#pile', center);
+      const count = state.submissionCount;
+      keyed(pile, Array.from({ length: count }, (_, i) => i), (i) => i, (i) => {
+        const c = h(backHTML());
+        c.style.transform = `rotate(${((i * 37) % 21) - 10}deg) translate(${((i * 13) % 17) - 8}px, ${i * 2}px)`;
+        return c;
+      });
+      const others = state.players.filter((p) => p.id !== state.czarId);
+      const waiting = $('#waiting', center);
+      keyed(waiting, others, (p) => `${p.id}:${p.submitted}:${p.connected}`, (p) => h(`<div class="player-chip ${p.submitted ? 'done' : ''} ${p.connected ? '' : 'off'}">${avatar(p.name)}<span>${esc(p.name)}</span></div>`));
+      const force = $('#force', center);
+      const showForce = isHost() && count >= 2 && state.players.some((p) => p.pending);
+      if (force.dataset.k !== String(showForce)) {
+        force.dataset.k = String(showForce);
+        force.innerHTML = showForce ? `<button class="btn small">${esc(t('forceJudge'))}</button>` : '';
+        if (showForce) force.firstElementChild.onclick = () => act('game:force');
+      }
+    } else {
+      const subs = $('#subs', center);
+      const ready = revealReady();
+      subs.classList.toggle('suspense', !!state.winner && !ready);
+      const opts = {
+        judging: state.phase === 'judging', focusId: focusId(), winnerId: ready ? state.winner?.submissionId : null,
+        onFlip: () => audio.sfx('flip'),
+      };
+      keyed(subs, state.submissions, (s) => s.id, (s) => createSub(s, state.black.pick, onSubTap), (n, s, i) => updateSub(n, s, i, opts));
+    }
+  }
+
+  function handCardEl(c, i) {
+    const text = c.blank ? (ui.blanks[c.id] || t('blankCard')) : c.text;
+    const node = h(cardHTML({ type: 'white', text, cls: `deal ${c.blank ? 'blank' : ''} ${c.blank && ui.blanks[c.id] ? 'written' : ''}` }));
+    node.style.animationDelay = `${(i % 12) * 0.05}s`;
+    node.addEventListener('animationend', () => node.classList.remove('deal'), { once: true });
+    node.onclick = () => onCardTap(c);
+    return node;
+  }
+
+  async function onCardTap(c) {
+    if (state.phase !== 'playing' || isCzar() || me().submitted) return;
+    const pick = state.black.pick;
+    const idx = ui.selected.indexOf(c.id);
+    if (idx >= 0) { ui.selected.splice(idx, 1); vibrate(8); audio.sfx('tap'); update(); return; }
+    if (c.blank) {
+      const text = await promptSheet(t('blankTitle'), ui.blanks[c.id] || '');
+      if (!text) return;
+      ui.blanks[c.id] = text;
+      const node = $(`#hand [data-key="${c.id}"]`, el);
+      if (node) { $('.card-text', node).textContent = text; node.classList.add('written'); }
+    }
+    if (pick === 1) ui.selected = [c.id];
+    else if (ui.selected.length < pick) ui.selected.push(c.id);
+    else { ui.selected.pop(); ui.selected.push(c.id); }
+    vibrate(12);
+    audio.sfx('select');
+    update();
+  }
+
+  async function submit() {
+    const ids = [...ui.selected];
+    ids.forEach((id) => $(`#hand [data-key="${id}"]`, el)?.classList.add('fly'));
+    vibrate([20, 30, 20]);
+    audio.sfx('play');
+    const blanks = Object.fromEntries(ids.filter((id) => ui.blanks[id]).map((id) => [id, ui.blanks[id]]));
+    const res = await act('game:submit', { cardIds: ids, blanks });
+    if (res.ok) { ui.selected = []; } else ids.forEach((id) => $(`#hand [data-key="${id}"]`, el)?.classList.remove('fly'));
+    update();
+  }
+
+  function updateHand() {
+    const area = $('#handArea', el);
+    const hand = $('#hand', el);
+    const hint = $('#hint', el);
+    const actions = $('#actions', el);
+    const playing = state.phase === 'playing';
+    hand.classList.toggle('hidden', !playing || isCzar());
+    if (playing) {
+      const handIds = new Set(me().hand.map((c) => c.id));
+      ui.selected = ui.selected.filter((id) => handIds.has(id));
+      keyed(hand, me().hand, (c) => c.id, handCardEl, (node, c) => {
+        const order = ui.selected.indexOf(c.id);
+        node.classList.toggle('selected', order >= 0);
+        const badge = $('.order', node);
+        if (order >= 0 && state.black.pick > 1) {
+          if (!badge) node.insertAdjacentHTML('beforeend', `<span class="order">${order + 1}</span>`);
+          else badge.textContent = order + 1;
+        } else badge?.remove();
+      });
+      hand.classList.toggle('dim', isCzar() || !!me().submitted);
+    }
+
+    let hintText = '';
+    let aHtml = '';
+    let aKey = '';
+    const canPlay = playing && !isCzar() && !me().submitted;
+    if (canPlay) {
+      const n = ui.selected.length;
+      const pick = state.black.pick;
+      const myScore = state.players.find((p) => p.id === me().id)?.score || 0;
+      aKey = `play:${n}:${pick}:${state.settings.redraw && myScore > 0}`;
+      aHtml = `${state.settings.redraw && myScore > 0 ? `<button class="btn small ghost" data-redraw style="flex:none">${esc(t('redrawBtn'))}</button>` : ''}
+        <button class="btn ${n === pick ? 'accent' : 'primary'}" data-play ${n === pick ? '' : 'disabled'}>${esc(t('play'))} ${pick > 1 ? `${n}/${pick}` : ''}</button>`;
+    } else if (playing) {
+      const pending = state.players.filter((p) => p.pending).length;
+      const total = state.players.filter((p) => p.id !== state.czarId && p.connected).length;
+      hintText = isCzar() ? t('czarWait') : `${t('submissionsIn', state.submissionCount, total)}${pending ? '' : ` · ${t('everyoneIn')}`}`;
+      aKey = 'none';
+    } else if (state.phase === 'judging' && isCzar()) {
+      const all = state.submissions.every((s) => s.revealed);
+      aKey = `judge:${all}:${!!ui.focusSub}`;
+      aHtml = `<button class="btn ${all && ui.focusSub ? 'accent pulse' : 'primary'}" data-pick ${all && ui.focusSub ? '' : 'disabled'}>${esc(t('pickWinner'))}</button>`;
+    } else if (state.phase === 'roundEnd') {
+      const canNext = isCzar() || isHost();
+      const secs = Math.max(0, state.roundEndsIn || 0) / 1000;
+      aKey = `next:${state.round}:${canNext}`;
+      aHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;flex:1">
+        <div class="timer-bar"><i style="animation-duration:${secs}s"></i></div>
+        ${canNext ? `<button class="btn primary" data-next style="min-width:200px">${esc(t('nextRound'))}</button>` : ''}</div>`;
+    }
+    if (hint.textContent !== hintText) hint.textContent = hintText;
+    if (actions.dataset.k !== aKey) {
+      actions.dataset.k = aKey;
+      actions.innerHTML = aHtml;
+      $('[data-play]', actions)?.addEventListener('click', submit);
+      $('[data-redraw]', actions)?.addEventListener('click', async () => { if (await confirmSheet(t('redrawConfirm'))) act('game:redraw'); });
+      $('[data-pick]', actions)?.addEventListener('click', () => act('game:pick', { submissionId: ui.focusSub }));
+      $('[data-next]', actions)?.addEventListener('click', () => act('game:next'));
+    }
+    area.classList.toggle('hidden', !playing && !aHtml);
+  }
+
+  function updateTop() {
+    $('#round', el).innerHTML = `${esc(t('round'))} ${state.round}<small>${esc(t('czar'))}: ${esc(nameOf(state.czarId))}</small>`;
+    const mine = state.players.find((p) => p.id === me().id);
+    const pill = $('#scores', el);
+    pill.innerHTML = `${avatar(mine?.name || '?')}${mine?.score ?? 0} / ${state.settings.scoreToWin}`;
+    if (lastScore !== null && mine && mine.score > lastScore) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); }
+    lastScore = mine?.score ?? 0;
+  }
+
+  function update() {
+    if (!state?.black || !state.me) return;
+    if (ui.round !== state.round) { ui.round = state.round; ui.selected = []; ui.focusSub = null; ui.peek = null; }
+    if (ui.peek && state.focusSub !== ui.peekBase) ui.peek = null;
+    const handIds = new Set(me().hand.map((c) => c.id));
+    for (const id of Object.keys(ui.blanks)) if (!handIds.has(+id)) delete ui.blanks[id];
+    if (ui.focusSub && !state.submissions.some((s) => s.id === ui.focusSub && s.revealed)) ui.focusSub = null;
+    updateTop();
+    updateBlack();
+    updateStatus();
+    updateCenter();
+    updateHand();
+  }
+  return { el, update };
+}
+
+function showScores() {
+  const isHost = state.hostId === state.me?.id;
+  const rows = [...state.players].sort((a, b) => b.score - a.score).map((p) => `<div class="score-row ${p.connected ? '' : 'muted'}">
+      ${avatar(p.name)}<span class="n">${esc(p.name)}${p.id === state.me.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
+      ${p.id === state.czarId ? `<span class="badge">${esc(t('czar'))}</span>` : ''}
+      ${isHost && p.id !== state.me.id && !p.isBot ? `<button class="btn small ghost danger" data-kick="${p.id}">${esc(t('kick'))}</button>` : ''}
+      <span class="pts">${p.score}</span></div>`).join('');
+  sheet(`<h3>${esc(t('scores'))}</h3>${rows}
+    <div class="row" style="margin-top:14px"><button class="btn grow" data-share>${esc(t('shareInvite'))}</button></div>`, (el, close) => {
+    bindKicks(el);
+    el.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => close()));
+    $('[data-share]', el).onclick = share;
+  });
+}
+
+// ---------- Game over ----------
+function GameOver() {
+  const el = h(`<div class="screen"></div>`);
+  function update() {
+    if (!state) return;
+    const sorted = [...state.players].sort((a, b) => b.score - a.score);
+    const winner = state.players.find((p) => p.id === state.gameWinnerId);
+    const isHost = state.hostId === state.me?.id;
+    const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
+    const podium = [sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">
+      ${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('');
+    const k = JSON.stringify([state.gameWinnerId, sorted.map((p) => [p.id, p.score]), isHost, state.history.length]);
+    if (el.dataset.k === k) return;
+    el.dataset.k = k;
+    el.innerHTML = `
+      <div class="topbar"><button class="icon-btn" id="leave">${ICONS.leave}</button><h2>${esc(t('gameOver'))}</h2>${soundButton()}</div>
+      <div class="podium">${podium}</div>
+      <p class="champion">${esc(title)}</p>
+      ${state.history.length ? `<div class="panel" style="margin-top:18px"><h3>${esc(t('bestMoments'))}</h3><div class="history">
+        ${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}
+      </div></div>` : ''}
+      <div class="lobby-actions">
+        ${isHost ? `<button class="btn accent block" id="again">${esc(t('playAgain'))}</button><button class="btn block" id="lobby">${esc(t('backToLobby'))}</button>`
+    : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`}
+      </div>`;
+    $('#leave', el).onclick = leaveGame;
+    bindSound(el);
+    $('#again', el)?.addEventListener('click', () => act('game:start'));
+    $('#lobby', el)?.addEventListener('click', () => act('game:lobby'));
+  }
+  return { el, update };
+}
+
+// ---------- Workshop ----------
+function Workshop() {
+  const ws = { type: 'black', lang: getLang(), filterType: '', sort: 'new', cards: [] };
+  const el = h(`<div class="screen">
+    <div class="topbar"><button class="icon-btn" id="back">${ICONS.back}</button><h2>${esc(t('workshop'))}</h2></div>
+    <div class="stack">
+      <div class="segmented inv" id="type">
+        <button data-type="black" class="black">${esc(t('blackCard'))}</button><button data-type="white">${esc(t('whiteCard'))}</button>
+      </div>
+      <div class="ws-preview" id="preview"></div>
+      <div>
+        <textarea class="input" id="text" rows="2" maxlength="160" placeholder="${esc(t('cardText'))}"></textarea>
+        <div class="row"><p class="hint grow" id="hint"></p><span class="charcount" id="count">0/160</span></div>
+      </div>
+      <div class="row">
+        <button class="btn small" id="blank">${esc(t('insertBlank'))} _</button>
+        <div class="spacer"></div>
+        <div class="lang-toggle" id="lang"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
+      </div>
+      <div><label class="lbl">${esc(t('author'))}</label><input class="input" id="author" maxlength="24" value="${esc(store.name)}"></div>
+      <button class="btn primary block" id="submit">${esc(t('submitCard'))}</button>
+    </div>
+    <div class="filters" id="filters"></div>
+    <div class="ws-list" id="list"></div>
+  </div>`);
+  const text = $('#text', el);
+  $('#back', el).onclick = () => { history.replaceState(null, '', location.pathname + location.search); render(); };
+
+  function preview(animate) {
+    const value = text.value.trim();
+    const blanks = (value.match(/_+/g) || []).length;
+    const pick = Math.min(3, Math.max(1, blanks));
+    const p = $('#preview', el);
+    p.innerHTML = cardHTML({ type: ws.type, text: value || t('cardText'), pick, author: $('#author', el)?.value.trim() || store.name || undefined, cls: animate ? 'swap' : '' });
+    $('#count', el).textContent = `${text.value.length}/160`;
+  }
+  function syncControls() {
+    el.querySelectorAll('[data-type]').forEach((b) => b.classList.toggle('on', b.dataset.type === ws.type));
+    el.querySelectorAll('#lang [data-lang]').forEach((b) => b.classList.toggle('on', b.dataset.lang === ws.lang));
+    $('#blank', el).classList.toggle('hidden', ws.type !== 'black');
+    $('#hint', el).textContent = ws.type === 'black' ? t('blackHint') : t('whiteHint');
+  }
+  el.querySelectorAll('[data-type]').forEach((b) => { b.onclick = () => { ws.type = b.dataset.type; syncControls(); preview(true); }; });
+  el.querySelectorAll('#lang [data-lang]').forEach((b) => { b.onclick = () => { ws.lang = b.dataset.lang; syncControls(); loadList(); }; });
+  text.addEventListener('input', () => preview(false));
+  $('#author', el).addEventListener('input', () => preview(false));
+  $('#blank', el).onclick = () => {
+    const pos = text.selectionStart ?? text.value.length;
+    const v = text.value;
+    const ins = `${v[pos - 1] && v[pos - 1] !== ' ' ? ' ' : ''}_${v[pos] && v[pos] !== ' ' ? ' ' : ''}`;
+    text.value = v.slice(0, pos) + ins + v.slice(pos);
+    text.focus();
+    text.selectionStart = text.selectionEnd = pos + ins.length;
+    preview(false);
+  };
+
+  const api = (url, opts = {}) => fetch(url, { ...opts, headers: { 'content-type': 'application/json', 'x-device-id': store.device, ...opts.headers } });
+
+  $('#submit', el).onclick = async (e) => {
+    const value = text.value.trim();
+    if (!value) { text.focus(); return; }
+    const author = $('#author', el).value.trim();
+    if (author) store.name = author;
+    const btn = e.currentTarget;
+    btn.disabled = true;
+    try {
+      const res = await api('/api/community', { method: 'POST', body: JSON.stringify({ type: ws.type, text: value, lang: ws.lang, author }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) { toast(tErr(data.error || 'network'), 'err'); return; }
+      $('#preview .card', el).classList.add('sent');
+      vibrate([20, 40, 20]);
+      toast(t('cardAdded'));
+      setTimeout(() => { text.value = ''; preview(true); }, 650);
+      ui.packs = null;
+      loadList();
+    } catch { toast(tErr('network'), 'err'); } finally { btn.disabled = false; }
+  };
+
+  function renderFilters() {
+    const f = $('#filters', el);
+    const b = ws.cards.filter((c) => c.type === 'black').length;
+    const w = ws.cards.length - b;
+    f.innerHTML = `
+      <button class="chip ${ws.filterType === '' ? 'on' : ''}" data-f="">${esc(t('all'))}</button>
+      <button class="chip ${ws.filterType === 'black' ? 'on' : ''}" data-f="black">${esc(t('prompt'))} · ${b}</button>
+      <button class="chip ${ws.filterType === 'white' ? 'on' : ''}" data-f="white">${esc(t('answer'))} · ${w}</button>
+      <div class="spacer"></div>
+      <button class="chip" data-s>${ws.sort === 'new' ? `↓ ${esc(t('newest'))}` : `♥ ${esc(t('top'))}`}</button>`;
+    f.querySelectorAll('[data-f]').forEach((x) => { x.onclick = () => { ws.filterType = x.dataset.f; renderFilters(); renderList(); }; });
+    $('[data-s]', f).onclick = () => { ws.sort = ws.sort === 'new' ? 'top' : 'new'; renderFilters(); renderList(); };
+  }
+
+  function renderList() {
+    const list = $('#list', el);
+    let cards = ws.cards.filter((c) => !ws.filterType || c.type === ws.filterType);
+    if (ws.sort === 'top') cards = [...cards].sort((a, b) => b.likes - a.likes || b.createdAt - a.createdAt);
+    if (!cards.length) { list.innerHTML = `<div class="empty" style="grid-column:1/-1">${esc(t('noCards'))}</div>`; return; }
+    list.querySelector('.empty')?.remove();
+    keyed(list, cards, (c) => c.id, (c) => {
+      const item = h(`<div class="item">${cardHTML({ type: c.type, text: c.text, pick: c.pick, author: c.author })}
+        <div class="actions"><button data-like>♥ <span></span></button>${c.mine ? `<button data-del>${esc(t('delete'))}</button>` : ''}</div></div>`);
+      $('[data-like]', item).onclick = async (e) => {
+        const btn = e.currentTarget;
+        const res = await api(`/api/community/${c.id}/like`, { method: 'POST' });
+        if (!res.ok) return;
+        const upd = await res.json();
+        Object.assign(ws.cards.find((x) => x.id === c.id), upd);
+        btn.classList.add('pop');
+        renderList();
+      };
+      $('[data-del]', item)?.addEventListener('click', async () => {
+        if (!(await confirmSheet(t('deleteConfirm')))) return;
+        const res = await api(`/api/community/${c.id}`, { method: 'DELETE' });
+        if (res.ok) { ws.cards = ws.cards.filter((x) => x.id !== c.id); ui.packs = null; renderFilters(); renderList(); }
+      });
+      return item;
+    }, (item, c) => {
+      const like = $('[data-like]', item);
+      like.classList.toggle('liked', c.liked);
+      $('span', like).textContent = c.likes;
+    });
+  }
+
+  async function loadList() {
+    try {
+      ws.cards = await api(`/api/community?lang=${ws.lang}`).then((r) => r.json());
+    } catch { ws.cards = []; }
+    $('#list', el).innerHTML = '';
+    renderFilters();
+    renderList();
+  }
+
+  syncControls();
+  preview(false);
+  loadList();
+  return { el };
+}
+
+// ---------- Stream screen (TV / Discord screen share) ----------
+function Stream() {
+  const words = t('appName').split(' ');
+  const el = h(`<div class="stream">
+    <div class="stream-start" id="start">
+      <div class="stream-start-inner">
+        <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+        <button class="btn accent">${esc(t('startShow'))}</button>
+        <p class="muted">${esc(t('startShowDesc'))}</p>
+      </div>
+    </div>
+    <header class="st-head">
+      <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
+      <div class="st-round" id="round"></div>
+      <div class="st-join" id="join"></div>
+    </header>
+    <main class="st-main" id="main"></main>
+    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
+    <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
+  </div>`);
+  const startEl = $('#start', el);
+  startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
+  addEventListener('keydown', (e) => {
+    if (e.key.toLowerCase() !== 'f') return;
+    if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
+  });
+  let mode = '';
+  let blackKey = '';
+  const prevScores = new Map();
+  const nameOf = (id) => state.players.find((p) => p.id === id)?.name || '?';
+
+  function setMain(m, html) {
+    if (m === mode) return false;
+    mode = m;
+    blackKey = '';
+    $('#main', el).innerHTML = html;
+    return true;
+  }
+
+  function black(slot, answers) {
+    const key = `${state.round}|${state.black.text}`;
+    if (key !== blackKey) {
+      blackKey = key;
+      slot.innerHTML = cardHTML({ type: 'black', text: state.black.text, pick: state.black.pick, author: state.black.author, cls: 'enter' });
+    }
+    setBlackAnswers(slot, state.black, answers);
+  }
+
+  function status(text, cls = '', quip = '') {
+    const s = $('#ss', el);
+    const k = `${text}|${cls}|${quip}`;
+    if (!s || s.dataset.k === k) return;
+    s.dataset.k = k;
+    s.innerHTML = `<div class="status ${cls}">${esc(text)}</div>${quip ? `<div class="quip">${esc(quip)}</div>` : ''}`;
+  }
+
+  function board() {
+    const list = [...state.players].sort((a, b) => b.score - a.score);
+    keyed($('#board', el), list, (p) => p.id, (p) => h(`<div class="st-row">${avatar(p.name)}<span class="n"></span><span class="st-state"></span><b class="pts"></b></div>`), (row, p) => {
+      $('.n', row).textContent = p.name;
+      const pts = $('.pts', row);
+      pts.textContent = p.score;
+      const before = prevScores.get(p.id);
+      if (before !== undefined && p.score > before) { row.classList.remove('bump'); void row.offsetWidth; row.classList.add('bump'); }
+      prevScores.set(p.id, p.score);
+      const st = $('.st-state', row);
+      const k = p.id === state.czarId && state.phase !== 'lobby' ? 'czar' : state.phase === 'playing' ? (p.submitted ? 'done' : p.pending ? 'think' : '') : '';
+      if (st.dataset.k !== k) {
+        st.dataset.k = k;
+        st.className = `st-state ${k}`;
+        st.innerHTML = k === 'czar' ? ICONS.crown : k === 'done' ? '✓' : k === 'think' ? '<i></i><i></i><i></i>' : '';
+      }
+      row.classList.toggle('off', !p.connected);
+    });
+  }
+
+  function update() {
+    if (!state) {
+      setMain(`err:${watchError}`, `<div class="st-center"><p class="st-kicker">${esc(watchError ? tErr(watchError) : t('reconnecting'))}</p></div>`);
+      return;
+    }
+    $('#join', el).innerHTML = `<small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b><span class="st-code">${esc(state.code)}</span>`;
+    $('#round', el).textContent = state.round && state.phase !== 'lobby' ? `${t('roundOf', state.round)} · ${t('czar')}: ${nameOf(state.czarId)}` : '';
+    board();
+    const ph = state.phase;
+
+    if (ph === 'lobby') {
+      setMain('lobby', `<div class="st-center">
+        <p class="st-kicker">${esc(t('joinOnPhone'))}</p>
+        <div class="st-url">${esc(location.host)}</div>
+        <div class="room-code st-bigcode">${state.code.split('').map((c) => `<span>${esc(c)}</span>`).join('')}</div>
+        <div class="player-list st-players" id="lp"></div>
+        <p class="st-kicker waiting-dots" style="margin-top:3vh">${esc(t('waitingHost'))}</p>
+      </div>`);
+      keyed($('#lp', el), state.players, (p) => p.id, (p) => h(`<div class="player-chip">${avatar(p.name)}<span>${esc(p.name)}</span></div>`));
+      return;
+    }
+
+    if (ph === 'gameOver' && !holdingFinal()) {
+      const sorted = [...state.players].sort((a, b) => b.score - a.score);
+      const winner = state.players.find((p) => p.id === state.gameWinnerId);
+      const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
+      setMain(`over:${state.round}`, `<div class="st-over">
+        <div class="podium">${[sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('')}</div>
+        <p class="champion">${esc(title)}</p>
+        <div class="history st-history">${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}</div>
+      </div>`);
+      return;
+    }
+
+    if (ph === 'playing') {
+      setMain(`play:${state.round}`, `<div class="st-play">
+        <div class="st-black" id="sb"></div>
+        <div class="st-play-side"><div id="ss"></div><div class="pile st-pile" id="pile"></div></div>
+      </div>`);
+      black($('#sb', el), null);
+      const total = state.players.filter((p) => p.id !== state.czarId && p.connected).length;
+      status(t('playersChoosing', state.submissionCount, total));
+      keyed($('#pile', el), Array.from({ length: state.submissionCount }, (_, i) => i), (i) => i, (i) => {
+        const c = h(backHTML());
+        c.style.transform = `rotate(${((i * 37) % 25) - 12}deg) translate(${((i * 29) % 41) - 20}px, ${((i * 17) % 21) - 10}px)`;
+        return c;
+      });
+      return;
+    }
+
+    // judging, roundEnd, and the final round's reveal before the game-over screen
+    setMain(`judge:${state.round}`, `<div class="st-judge">
+      <div class="st-judge-top"><div class="st-black small" id="sb"></div><div id="ss" class="st-judge-status"></div></div>
+      <div class="submissions st-subs ${state.black.pick > 1 ? 'multi' : ''}" id="subs"></div>
+    </div>`);
+    const ready = revealReady();
+    const focus = ph === 'judging' ? state.focusSub : ready ? state.winner?.submissionId : null;
+    const sub = state.submissions.find((s) => s.id === focus);
+    black($('#sb', el), sub?.cards ? sub.cards.map((c) => c.text) : null);
+    if (ph === 'judging') status(t('czarIsJudging', nameOf(state.czarId)));
+    else if (!ready) status(t('andTheWinnerIs'), 'suspense');
+    else status(t('wins', state.winner?.name || '?'), 'czar', quipFor(state));
+    const subs = $('#subs', el);
+    subs.classList.toggle('suspense', !!state.winner && !ready);
+    const opts = { judging: ph === 'judging', focusId: state.focusSub, winnerId: ready ? state.winner?.submissionId : null, onFlip: () => audio.sfx('flip') };
+    keyed(subs, state.submissions, (s) => s.id, (s) => createSub(s, state.black.pick), (n, s, i) => updateSub(n, s, i, opts));
+  }
+  return { el, update };
+}
+
+render();

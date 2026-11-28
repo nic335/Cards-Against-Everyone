@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Multi-phone simulator · Cards Against Everyone</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <style>
+    :root { color-scheme: dark; --bg: #0b0b0d; --panel: #16161a; --line: #2a2a31; --text: #f4f4f5; --muted: #9b9ba5; --accent: #f4f4f5; }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 500 14px/1.4 Inter, system-ui, sans-serif; }
+    header { position: sticky; top: 0; z-index: 2; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; padding: 12px 16px; background: var(--panel); border-bottom: 1px solid var(--line); }
+    h1 { margin: 0 8px 0 0; font-size: 16px; font-weight: 800; }
+    label { display: flex; align-items: center; gap: 6px; color: var(--muted); }
+    select, button { font: inherit; color: var(--text); background: #222228; border: 1px solid var(--line); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+    button.primary { background: var(--accent); color: #000; border-color: var(--accent); font-weight: 700; }
+    #code { font-weight: 800; letter-spacing: 2px; }
+    .grow { flex: 1; }
+    main { display: flex; flex-wrap: wrap; gap: 16px; padding: 16px; justify-content: center; }
+    .phone { display: flex; flex-direction: column; gap: 6px; }
+    .phone .cap { display: flex; justify-content: space-between; color: var(--muted); font-size: 12px; }
+    .phone .cap a { color: var(--muted); }
+    iframe { width: 360px; height: 720px; border: 1px solid var(--line); border-radius: 22px; background: #000; }
+    .phone.stream iframe { width: 720px; height: 405px; border-radius: 10px; }
+    @media (max-width: 420px) { iframe { width: calc(100vw - 32px); } .phone.stream iframe { width: calc(100vw - 32px); height: auto; aspect-ratio: 16 / 9; } }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Multi-phone simulator</h1>
+    <label>Phones <select id="count"></select></label>
+    <label><input type="checkbox" id="stream"> TV screen</label>
+    <label><input type="checkbox" id="sound"> Sound on phone 1</label>
+    <span class="grow"></span>
+    <span>Room <span id="code">—</span></span>
+    <button id="reset" class="primary">New game</button>
+  </header>
+  <main id="grid"></main>
+  <script>
+    // Each iframe is a separate "seat": the app keeps its own session in localStorage under cae.s<N>.*
+    const $ = (s) => document.querySelector(s);
+    const opts = JSON.parse(localStorage.getItem('cae.sim') || '{}');
+    const cfg = { count: opts.count || 4, stream: !!opts.stream, sound: !!opts.sound, code: opts.code || null };
+    const saveCfg = () => localStorage.setItem('cae.sim', JSON.stringify(cfg));
+    const devKey = new URLSearchParams(location.search).get('dev');
+
+    for (let n = 3; n <= 10; n++) $('#count').add(new Option(n, n, false, n === cfg.count));
+    $('#stream').checked = cfg.stream;
+    $('#sound').checked = cfg.sound;
+
+    const seatUrl = (seat) => {
+      const p = new URLSearchParams({ seat, name: `Player ${seat}` });
+      // Seat 1 resumes its session if the room still exists, otherwise creates a fresh one.
+      if (seat === 1) p.set('create', '1');
+      else if (cfg.code) p.set('join', cfg.code);
+      if (seat === 1) p.set('dev', devKey || '');
+      if (seat !== 1 || !cfg.sound) p.set('mute', '1');
+      return `/?${p}`;
+    };
+
+    function phone(seat, src, cls = '') {
+      const wrap = document.createElement('div');
+      wrap.className = `phone ${cls}`;
+      wrap.dataset.seat = seat;
+      wrap.innerHTML = `<div class="cap"><span>${seat === 'tv' ? 'TV screen' : `Phone ${seat}${seat === 1 ? ' (host)' : ''}`}</span><a target="_blank">open ↗</a></div>`;
+      const f = document.createElement('iframe');
+      f.src = src;
+      f.allow = 'autoplay; fullscreen; clipboard-write';
+      wrap.querySelector('a').href = src;
+      wrap.appendChild(f);
+      return wrap;
+    }
+
+    function build() {
+      const grid = $('#grid');
+      grid.innerHTML = '';
+      $('#code').textContent = cfg.code || '—';
+      if (cfg.stream && cfg.code) grid.appendChild(phone('tv', `/?watch=${cfg.code}${cfg.sound ? '' : '&mute=1'}`, 'stream'));
+      // Seat 1 creates the room; the others join once it reports the code (see the message handler).
+      const seats = cfg.code ? cfg.count : 1;
+      for (let s = 1; s <= seats; s++) grid.appendChild(phone(s, seatUrl(s)));
+    }
+
+    function clearSeats() {
+      for (const k of Object.keys(localStorage)) if (/^cae\.s\d+\.session$/.test(k)) localStorage.removeItem(k);
+    }
+
+    addEventListener('message', (e) => {
+      if (e.origin !== location.origin || e.data?.type !== 'cae:joined' || e.data.seat !== '1') return;
+      if (cfg.code === e.data.code) return;
+      cfg.code = e.data.code;
+      saveCfg();
+      for (let s = 2; s <= 10; s++) localStorage.removeItem(`cae.s${s}.session`);
+      // Keep the host's frame alive (reloading it would hand host rights to someone else); swap in the rest.
+      const grid = $('#grid');
+      $('#code').textContent = cfg.code;
+      grid.querySelectorAll('.phone').forEach((p) => { if (p.dataset.seat !== '1') p.remove(); });
+      if (cfg.stream) grid.prepend(phone('tv', `/?watch=${cfg.code}${cfg.sound ? '' : '&mute=1'}`, 'stream'));
+      for (let s = 2; s <= cfg.count; s++) grid.appendChild(phone(s, seatUrl(s)));
+    });
+
+    $('#count').onchange = (e) => {
+      const prev = cfg.count;
+      cfg.count = +e.target.value; saveCfg();
+      if (!cfg.code) return;
+      const grid = $('#grid');
+      if (cfg.count > prev) for (let s = prev + 1; s <= cfg.count; s++) grid.appendChild(phone(s, seatUrl(s)));
+      else grid.querySelectorAll('.phone').forEach((p) => { if (+p.dataset.seat > cfg.count) p.remove(); });
+    };
+    $('#stream').onchange = (e) => { cfg.stream = e.target.checked; saveCfg(); build(); };
+    $('#sound').onchange = (e) => { cfg.sound = e.target.checked; saveCfg(); build(); };
+    $('#reset').onclick = () => { clearSeats(); cfg.code = null; saveCfg(); build(); };
+
+    if (!cfg.code) clearSeats();
+    build();
+  </script>
+</body>
+</html>

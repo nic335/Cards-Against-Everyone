@@ -1,0 +1,218 @@
+// Music: Kevin MacLeod (incompetech.com), CC BY 4.0. Sound effects are synthesized with Web Audio.
+const TRACKS = {
+  lobby: { src: '/audio/lobby.mp3', vol: 0.55 },
+  playing: { src: '/audio/playing.mp3', vol: 0.45 },
+  judging: { src: '/audio/judging.mp3', vol: 0.5 },
+  gameover: { src: '/audio/gameover.mp3', vol: 0.55 },
+};
+const FADE = 1.2;
+
+let ctx = null;
+let master; let musicBus; let sfxBus; let reverb; let noise;
+const players = {};
+let key = 'cae.audio';
+let isScreen = false;
+let scene = null;
+let wantMusic = false;
+let currentTrack = null;
+const listeners = new Set();
+
+export const settings = { music: 'auto', sfx: true, volume: 0.8 };
+
+export function configure(opts) {
+  key = opts.key || key;
+  isScreen = !!opts.screen;
+  try {
+    const saved = JSON.parse(localStorage.getItem(key));
+    if (saved) Object.assign(settings, saved);
+    else if (opts.muted) Object.assign(settings, { music: 'off', sfx: false });
+  } catch { /* ignore */ }
+}
+
+export function save(patch) {
+  Object.assign(settings, patch);
+  localStorage.setItem(key, JSON.stringify(settings));
+  if (master) master.gain.setTargetAtTime(settings.volume, ctx.currentTime, 0.05);
+  refreshMusic();
+  listeners.forEach((fn) => fn());
+}
+export const onChange = (fn) => listeners.add(fn);
+export const isUnlocked = () => !!ctx && ctx.state === 'running';
+
+function ensureCtx() {
+  if (ctx) return ctx;
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!AC) return null;
+  ctx = new AC();
+  master = ctx.createGain(); master.gain.value = settings.volume; master.connect(ctx.destination);
+  musicBus = ctx.createGain(); musicBus.connect(master);
+  sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
+  reverb = ctx.createConvolver();
+  const len = ctx.sampleRate * 1.6;
+  const ir = ctx.createBuffer(2, len, ctx.sampleRate);
+  for (let c = 0; c < 2; c++) {
+    const d = ir.getChannelData(c);
+    for (let i = 0; i < len; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / len) ** 2.5;
+  }
+  reverb.buffer = ir;
+  const wet = ctx.createGain(); wet.gain.value = 0.25;
+  reverb.connect(wet); wet.connect(master);
+  noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
+  const nd = noise.getChannelData(0);
+  for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  return ctx;
+}
+
+export function unlock() {
+  if (!ensureCtx()) return;
+  if (ctx.state !== 'running') ctx.resume().then(() => { refreshMusic(); listeners.forEach((fn) => fn()); });
+  else refreshMusic();
+}
+['pointerdown', 'keydown', 'touchend'].forEach((ev) => addEventListener(ev, unlock, { capture: true, passive: true }));
+
+// ---------- music ----------
+function player(name) {
+  if (players[name]) return players[name];
+  const el = new Audio(TRACKS[name].src);
+  el.loop = true;
+  el.preload = 'none';
+  el.crossOrigin = 'anonymous';
+  const gain = ctx.createGain();
+  gain.gain.value = 0;
+  ctx.createMediaElementSource(el).connect(gain);
+  gain.connect(musicBus);
+  players[name] = { el, gain };
+  return players[name];
+}
+
+export function musicEnabled(screensConnected = 0) {
+  if (settings.music === 'off') return false;
+  if (settings.music === 'on' || isScreen) return true;
+  return screensConnected === 0;
+}
+
+let lastScreens = 0;
+export function setScene(next, screensConnected = 0) {
+  lastScreens = screensConnected;
+  scene = next;
+  refreshMusic();
+}
+
+function refreshMusic() {
+  wantMusic = !!scene && musicEnabled(lastScreens);
+  if (!ctx || ctx.state !== 'running') return;
+  const target = wantMusic ? scene : null;
+  if (target === currentTrack) return;
+  const now = ctx.currentTime;
+  for (const [name, p] of Object.entries(players)) {
+    if (name === target) continue;
+    p.gain.gain.cancelScheduledValues(now);
+    p.gain.gain.setValueAtTime(p.gain.gain.value, now);
+    p.gain.gain.linearRampToValueAtTime(0, now + FADE);
+    clearTimeout(p.stopTimer);
+    p.stopTimer = setTimeout(() => { if (currentTrack !== name) p.el.pause(); }, FADE * 1000 + 100);
+  }
+  currentTrack = target;
+  if (!target) return;
+  const p = player(target);
+  clearTimeout(p.stopTimer);
+  p.el.play().catch(() => { currentTrack = null; });
+  p.gain.gain.cancelScheduledValues(now);
+  p.gain.gain.setValueAtTime(p.gain.gain.value, now);
+  p.gain.gain.linearRampToValueAtTime(TRACKS[target].vol, now + FADE);
+}
+
+export function duck(seconds = 2, level = 0.25) {
+  if (!ctx) return;
+  const now = ctx.currentTime;
+  musicBus.gain.cancelScheduledValues(now);
+  musicBus.gain.setTargetAtTime(level, now, 0.08);
+  musicBus.gain.setTargetAtTime(1, now + seconds, 0.4);
+}
+
+// ---------- sound effects ----------
+function env(g, t0, peak, attack, decay) {
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + attack);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + attack + decay);
+}
+
+function noiseHit(t0, { freq = 2000, q = 1, type = 'bandpass', peak = 0.5, attack = 0.003, decay = 0.1, sweepTo, dest = sfxBus } = {}) {
+  const src = ctx.createBufferSource();
+  src.buffer = noise;
+  src.playbackRate.value = 0.8 + Math.random() * 0.4;
+  const f = ctx.createBiquadFilter();
+  f.type = type; f.frequency.setValueAtTime(freq, t0); f.Q.value = q;
+  if (sweepTo) f.frequency.exponentialRampToValueAtTime(sweepTo, t0 + attack + decay);
+  const g = ctx.createGain();
+  env(g, t0, peak, attack, decay);
+  src.connect(f); f.connect(g); g.connect(dest);
+  src.loop = true;
+  src.start(t0, Math.random() * 0.5);
+  src.stop(t0 + attack + decay + 0.05);
+}
+
+function tone(t0, { freq = 440, to, type = 'sine', peak = 0.3, attack = 0.005, decay = 0.2, dest = sfxBus, send = false, detune = 0 } = {}) {
+  const o = ctx.createOscillator();
+  o.type = type;
+  o.frequency.setValueAtTime(freq, t0);
+  o.detune.value = detune;
+  if (to) o.frequency.exponentialRampToValueAtTime(to, t0 + attack + decay);
+  const g = ctx.createGain();
+  env(g, t0, peak, attack, decay);
+  o.connect(g); g.connect(dest);
+  if (send) g.connect(reverb);
+  o.start(t0); o.stop(t0 + attack + decay + 0.05);
+}
+
+function brass(t0, freq, dur, peak = 0.12) {
+  const f = ctx.createBiquadFilter();
+  f.type = 'lowpass'; f.Q.value = 2;
+  f.frequency.setValueAtTime(600, t0);
+  f.frequency.linearRampToValueAtTime(3200, t0 + 0.06);
+  f.frequency.exponentialRampToValueAtTime(1200, t0 + dur);
+  const g = ctx.createGain();
+  g.gain.setValueAtTime(0.0001, t0);
+  g.gain.exponentialRampToValueAtTime(peak, t0 + 0.04);
+  g.gain.setValueAtTime(peak, t0 + dur * 0.7);
+  g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+  f.connect(g); g.connect(sfxBus); g.connect(reverb);
+  for (const d of [-8, 0, 8]) {
+    const o = ctx.createOscillator();
+    o.type = 'sawtooth'; o.frequency.value = freq; o.detune.value = d;
+    o.connect(f); o.start(t0); o.stop(t0 + dur + 0.05);
+  }
+}
+
+const SFX = {
+  tap: (t) => tone(t, { freq: 700, to: 950, peak: 0.12, decay: 0.05 }),
+  select: (t) => { tone(t, { freq: 520, to: 780, peak: 0.16, decay: 0.08 }); noiseHit(t, { freq: 4000, peak: 0.08, decay: 0.03 }); },
+  deal: (t) => noiseHit(t, { freq: 1200, sweepTo: 5000, type: 'bandpass', q: 0.8, peak: 0.22, attack: 0.02, decay: 0.12 }),
+  play: (t) => { noiseHit(t, { freq: 600, sweepTo: 6000, q: 0.7, peak: 0.3, attack: 0.05, decay: 0.25 }); tone(t + 0.05, { freq: 300, to: 900, peak: 0.08, decay: 0.25 }); },
+  flip: (t) => { noiseHit(t, { freq: 2500, sweepTo: 900, q: 1.2, peak: 0.35, attack: 0.002, decay: 0.07 }); noiseHit(t + 0.06, { freq: 3500, q: 2, peak: 0.18, decay: 0.04 }); },
+  pop: (t) => tone(t, { freq: 380, to: 900, peak: 0.2, decay: 0.12, send: true }),
+  czar: (t) => { tone(t, { freq: 880, peak: 0.18, decay: 0.35, send: true }); tone(t + 0.14, { freq: 1320, peak: 0.16, decay: 0.5, send: true }); },
+  error: (t) => tone(t, { freq: 150, type: 'square', peak: 0.08, decay: 0.15 }),
+  submitDone: (t) => { tone(t, { freq: 660, peak: 0.12, decay: 0.12 }); tone(t + 0.09, { freq: 990, peak: 0.12, decay: 0.2, send: true }); },
+  drumroll: (t, dur = 1.8) => {
+    for (let x = 0; x < dur; x += 0.034) {
+      const p = 0.06 + 0.3 * (x / dur) ** 1.5;
+      noiseHit(t + x, { freq: 1800, q: 0.9, peak: p, decay: 0.05 });
+      tone(t + x, { freq: 190, peak: p * 0.4, decay: 0.04, type: 'triangle' });
+    }
+    noiseHit(t + dur, { freq: 7000, type: 'highpass', peak: 0.35, attack: 0.002, decay: 1.6 });
+    tone(t + dur, { freq: 70, to: 40, type: 'sine', peak: 0.5, decay: 0.5 });
+  },
+  fanfare: (t) => {
+    const n = [523.25, 659.25, 783.99];
+    n.forEach((f, i) => brass(t + i * 0.12, f, 0.16));
+    [523.25, 659.25, 783.99, 1046.5].forEach((f) => brass(t + 0.4, f, 1.1, 0.07));
+    noiseHit(t + 0.4, { freq: 6000, type: 'highpass', peak: 0.2, decay: 1.2 });
+  },
+  sad: (t) => [392, 370, 349, 330].forEach((f, i) => tone(t + i * 0.28, { freq: f, type: 'triangle', peak: 0.15, decay: i === 3 ? 0.9 : 0.26, send: true })),
+};
+
+export function sfx(name, ...args) {
+  if (!settings.sfx || !ensureCtx() || ctx.state !== 'running' || !SFX[name]) return;
+  SFX[name](ctx.currentTime + 0.01, ...args);
+}

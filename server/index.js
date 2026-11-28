@@ -1,0 +1,199 @@
+const path = require('path');
+const http = require('http');
+const express = require('express');
+const { Server } = require('socket.io');
+const cards = require('./cards');
+const { RoomManager, GameError } = require('./game');
+const { driveBots } = require('./bots');
+
+const PORT = process.env.PORT || 3000;
+const app = express();
+const server = http.createServer(app);
+const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
+
+app.set('trust proxy', true);
+app.use(express.json({ limit: '10kb' }));
+app.use(express.static(path.join(__dirname, '..', 'public'), { extensions: ['html'], maxAge: '1h' }));
+
+// ---------- community cards REST API ----------
+const viewerOf = (req) => String(req.get('x-device-id') || '');
+const sendError = (res, e) => {
+  const status = { not_found: 404, forbidden: 403, rate_limited: 429 }[e.message] || 400;
+  res.status(status).json({ error: e.message });
+};
+
+const recentPosts = new Map();
+function rateLimit(req) {
+  const key = req.ip;
+  const now = Date.now();
+  const list = (recentPosts.get(key) || []).filter((t) => now - t < 60000);
+  if (list.length >= 30) throw new Error('rate_limited');
+  list.push(now);
+  recentPosts.set(key, list);
+}
+
+app.get('/api/packs', (req, res) => res.json(cards.listPacks()));
+
+app.get('/api/community', (req, res) => {
+  res.json(cards.listCommunity({ lang: req.query.lang, type: req.query.type, viewerId: viewerOf(req) }));
+});
+
+app.post('/api/community', (req, res) => {
+  try {
+    rateLimit(req);
+    const card = cards.addCommunityCard({ ...req.body, authorId: viewerOf(req) });
+    res.status(201).json(card);
+  } catch (e) { sendError(res, e); }
+});
+
+app.delete('/api/community/:id', (req, res) => {
+  try { cards.deleteCommunityCard(req.params.id, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
+});
+
+app.post('/api/community/:id/like', (req, res) => {
+  try { res.json(cards.toggleLike(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+
+app.get('/healthz', (req, res) => res.send('ok'));
+
+// Dev mode lets one person add simulated players. Open locally; in production only with DEV_KEY.
+const DEV_KEY = process.env.DEV_KEY || '';
+const DEV_OPEN = !DEV_KEY && process.env.NODE_ENV !== 'production';
+const devAllowed = (key) => DEV_OPEN || (!!DEV_KEY && key === DEV_KEY);
+app.get('/api/dev', (req, res) => res.json({ available: DEV_OPEN || !!DEV_KEY, keyRequired: !!DEV_KEY }));
+
+// ---------- realtime game ----------
+const rooms = new RoomManager((room) => broadcast(room));
+const watchRoom = (code) => `watch:${code}`;
+
+function broadcast(room) {
+  room.screens = io.sockets.adapter.rooms.get(watchRoom(room.code))?.size || 0;
+  for (const p of room.players.values()) {
+    if (p.socketId) io.to(p.socketId).emit('state', room.viewFor(p.id));
+  }
+  if (room.screens) io.to(watchRoom(room.code)).emit('state', room.viewFor(null));
+  driveBots(room, broadcast);
+}
+
+function attach(socket, room, player) {
+  const old = player.socketId && io.sockets.sockets.get(player.socketId);
+  if (old && old.id !== socket.id) { old.data = {}; old.emit('kicked', { reason: 'other_device' }); old.disconnect(true); }
+  socket.data = { dev: socket.data.dev, code: room.code, playerId: player.id };
+  player.socketId = socket.id;
+  room.setConnected(player.id, true);
+  return { code: room.code, playerId: player.id, token: player.token };
+}
+
+io.on('connection', (socket) => {
+  const handle = (event, fn) => {
+    socket.on(event, (payload, ack) => {
+      const reply = typeof ack === 'function' ? ack : () => {};
+      try {
+        const result = fn(payload || {});
+        reply({ ok: true, ...result });
+        const room = rooms.get(socket.data.code);
+        if (room) broadcast(room);
+      } catch (e) {
+        if (!(e instanceof GameError) && !['invalid_text', 'invalid_lang'].includes(e.message)) console.error(e);
+        reply({ ok: false, error: e.message });
+      }
+    });
+  };
+
+  const current = () => {
+    const room = rooms.get(socket.data.code);
+    if (!room || !room.players.has(socket.data.playerId)) throw new GameError('not_in_room');
+    return { room, pid: socket.data.playerId };
+  };
+
+  const leaveCurrent = () => {
+    const room = rooms.get(socket.data.code);
+    if (room) { room.removePlayer(socket.data.playerId); broadcast(room); }
+    if (socket.data.watch) {
+      socket.leave(watchRoom(socket.data.watch));
+      const watched = rooms.get(socket.data.watch);
+      if (watched) broadcast(watched);
+    }
+    socket.data = { dev: socket.data.dev };
+  };
+
+  const devRoom = () => {
+    if (!socket.data.dev) throw new GameError('dev_denied');
+    return current().room;
+  };
+
+  handle('dev:auth', ({ key }) => {
+    if (!devAllowed(key)) throw new GameError('dev_denied');
+    socket.data.dev = true;
+  });
+  handle('dev:addBots', ({ count }) => {
+    const room = devRoom();
+    for (let i = 0; i < Math.min(8, Math.max(1, count | 0)); i++) room.addSimBot();
+  });
+  handle('dev:removeBots', () => devRoom().removeSimBots());
+  handle('dev:speed', ({ speed }) => devRoom().setSimSpeed(speed));
+
+  handle('room:watch', ({ code }) => {
+    const room = rooms.get(code);
+    if (!room) throw new GameError('room_not_found');
+    leaveCurrent();
+    socket.data.watch = room.code;
+    socket.join(watchRoom(room.code));
+    broadcast(room);
+    return { code: room.code };
+  });
+
+  handle('room:create', ({ name, lang }) => {
+    leaveCurrent();
+    const room = rooms.create(lang);
+    return attach(socket, room, room.addPlayer(name));
+  });
+
+  handle('room:join', ({ code, name }) => {
+    const room = rooms.get(code);
+    if (!room) throw new GameError('room_not_found');
+    if (socket.data.code !== room.code) leaveCurrent();
+    return attach(socket, room, room.addPlayer(name));
+  });
+
+  handle('room:resume', ({ code, token }) => {
+    const room = rooms.get(code);
+    const player = room && room.findByToken(token);
+    if (!player) throw new GameError('session_expired');
+    return attach(socket, room, player);
+  });
+
+  handle('room:leave', () => { current(); leaveCurrent(); });
+
+  handle('settings:update', (s) => { const { room, pid } = current(); room.updateSettings(pid, s); });
+  handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
+  handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
+  handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });
+  handle('game:pick', ({ submissionId }) => { const { room, pid } = current(); room.pickWinner(pid, submissionId); });
+  handle('game:focus', ({ submissionId }) => { const { room, pid } = current(); room.setFocus(pid, submissionId); });
+  handle('game:next', () => { const { room, pid } = current(); room.next(pid); });
+  handle('game:redraw', () => { const { room, pid } = current(); room.redraw(pid); });
+  handle('game:force', () => { const { room, pid } = current(); room.forceJudging(pid); });
+  handle('game:lobby', () => { const { room, pid } = current(); room.backToLobby(pid); });
+  handle('player:kick', ({ playerId }) => {
+    const { room, pid } = current();
+    const target = room.players.get(playerId);
+    const targetSocket = target?.socketId && io.sockets.sockets.get(target.socketId);
+    room.kick(pid, playerId);
+    if (targetSocket) { targetSocket.data = { dev: targetSocket.data.dev }; targetSocket.emit('kicked', { reason: 'kicked' }); }
+  });
+
+  socket.on('disconnect', () => {
+    const watched = rooms.get(socket.data.watch);
+    if (watched) broadcast(watched);
+    const room = rooms.get(socket.data.code);
+    const player = room?.players.get(socket.data.playerId);
+    if (player && player.socketId === socket.id) {
+      player.socketId = null;
+      room.setConnected(player.id, false);
+      broadcast(room);
+    }
+  });
+});
+
+server.listen(PORT, () => console.log(`Cards Against Everyone running on http://localhost:${PORT}`));
