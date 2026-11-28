@@ -1,3 +1,5 @@
+const fs = require('fs');
+const crypto = require('crypto');
 const path = require('path');
 const http = require('http');
 const express = require('express');
@@ -13,9 +15,30 @@ const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
 app.set('trust proxy', true);
 app.use(express.json({ limit: '10kb' }));
-// App files (HTML/JS/CSS) are revalidated on every load (a cheap 304 when unchanged), so phones
-// never keep running an old version after an update. Only the large music files are cached long.
-app.use(express.static(path.join(__dirname, '..', 'public'), {
+
+// ---------- versioned app page ----------
+// The page asks for its code as /js/app.js?v=<version> (and maps every module import the same way),
+// where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
+// has to download the new code instead of quietly running the old one.
+const PUBLIC = path.join(__dirname, '..', 'public');
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti'];
+function buildVersion() {
+  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css'];
+  const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
+  return crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10);
+}
+function appPage(req, res) {
+  const v = buildVersion();
+  const importMap = JSON.stringify({ imports: Object.fromEntries(MODULES.map((m) => [`/js/${m}.js`, `/js/${m}.js?v=${v}`])) });
+  const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')
+    .replace('/css/style.css', `/css/style.css?v=${v}`)
+    .replace('<script type="module" src="/js/app.js">', `<script type="importmap">${importMap}</script>\n  <script type="module" src="/js/app.js?v=${v}">`);
+  res.set('Cache-Control', 'no-cache').type('html').send(html);
+}
+app.get(['/', '/index.html'], appPage);
+
+// Other files are revalidated on every load (a cheap 304 when unchanged). Only music is cached long.
+app.use(express.static(PUBLIC, {
   extensions: ['html'],
   setHeaders(res, file) {
     res.setHeader('Cache-Control', file.endsWith('.mp3') ? 'public, max-age=604800' : 'no-cache');
