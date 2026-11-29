@@ -61,6 +61,115 @@ test('community cards API: create, list, like, delete', async () => {
   assert.ok(fs.existsSync(path.join(dataDir, 'community.json')));
 });
 
+test('custom packs: create, add cards, export, import, use in a game, owner-only changes', async () => {
+  const me = { 'content-type': 'application/json', 'x-device-id': 'device-pack-owner1' };
+  const other = { 'content-type': 'application/json', 'x-device-id': 'device-pack-other1' };
+  const post = (url, body, headers = me) => fetch(`${URL}${url}`, { method: 'POST', headers, body: JSON.stringify(body) });
+  const created = await post('/api/custom-packs', { name: 'Road trip', lang: 'en', author: 'Tom' });
+  assert.strictEqual(created.status, 201);
+  const pack = await created.json();
+  assert.ok(pack.id.startsWith('custom-') && pack.mine);
+  assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'black', text: 'Are we there yet? _' })).status, 201);
+  for (const text of ['Gas station sushi.', 'The wrong exit.', 'Singing loudly.']) await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text });
+  assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text: 'the WRONG exit.' })).status, 400, 'duplicate');
+  assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text: 'Not mine.' }, other)).status, 403);
+
+  const listed = (await (await fetch(`${URL}/api/packs`, { headers: me })).json()).find((p) => p.id === pack.id);
+  assert.deepStrictEqual([listed.black, listed.white, listed.mine], [1, 3, true]);
+  const full = await (await fetch(`${URL}/api/packs/${pack.id}`, { headers: other })).json();
+  assert.strictEqual(full.mine, false);
+  const card = full.cards.find((c) => c.text === 'Singing loudly.');
+  assert.strictEqual((await fetch(`${URL}/api/custom-packs/${pack.id}/cards/${card.id}`, { method: 'DELETE', headers: me })).status, 204);
+
+  const exp = await fetch(`${URL}/api/packs/${pack.id}/export`);
+  assert.match(exp.headers.get('content-disposition'), /road-trip\.json/);
+  const file = await exp.json();
+  assert.deepStrictEqual(file.white, ['Gas station sushi.', 'The wrong exit.']);
+  assert.deepStrictEqual(file.black, [{ text: 'Are we there yet? _', pick: 1 }]);
+
+  // Someone else imports it (plus junk): a new pack they own.
+  const imp = await post('/api/custom-packs/import', { author: 'Sam', pack: { ...file, white: [...file.white, '', 42, 'gas STATION sushi.'] } }, other);
+  assert.strictEqual(imp.status, 201);
+  const result = await imp.json();
+  assert.deepStrictEqual([result.added, result.skipped, result.pack.mine, result.pack.name], [3, 3, true, 'Road trip']);
+  assert.notStrictEqual(result.pack.id, pack.id);
+  assert.strictEqual((await post('/api/custom-packs/import', { pack: { black: [], white: [] } })).status, 400);
+  // The built-in packs export too.
+  assert.strictEqual((await (await fetch(`${URL}/api/packs/fr-quebec/export`)).json()).black.length, 100);
+
+  // A room can pick the pack.
+  const host = client();
+  await host.call('room:create', { name: 'Packer', lang: 'en' });
+  await until(() => host.state);
+  assert.ok((await host.call('settings:update', { ...host.state.settings, packs: [pack.id] })).ok);
+  await until(() => host.state?.settings.packs.includes(pack.id));
+
+  const ren = await fetch(`${URL}/api/custom-packs/${pack.id}`, { method: 'PATCH', headers: me, body: JSON.stringify({ name: 'Long drive' }) });
+  assert.strictEqual((await ren.json()).name, 'Long drive');
+  assert.strictEqual((await fetch(`${URL}/api/custom-packs/${pack.id}`, { method: 'DELETE', headers: other })).status, 403);
+  assert.strictEqual((await fetch(`${URL}/api/custom-packs/${pack.id}`, { method: 'DELETE', headers: me })).status, 204);
+  await wait(400);
+  assert.ok(fs.existsSync(path.join(dataDir, 'custom-packs.json')));
+});
+
+test('outside visitors: Workshop code, site password, watch-only TV pass; the LAN needs neither', async () => {
+  const outside = { 'content-type': 'application/json', 'x-device-id': 'device-outsider-1', 'cf-connecting-ip': '203.0.113.7' };
+  const lanJson = { 'content-type': 'application/json' };
+  const admin = (body) => fetch(`${URL}/api/admin/access`, { method: 'POST', headers: lanJson, body: JSON.stringify(body) }).then((r) => r.json());
+  const settings = await (await fetch(`${URL}/api/admin/access`)).json();
+  assert.match(settings.workshop.code, /^[A-Z]{4}$/);
+  assert.strictEqual((await fetch(`${URL}/api/admin/access`, { headers: outside })).status, 401, 'admin is LAN only');
+
+  // Workshop: outsiders need the code; the LAN does not.
+  const card = (headers) => fetch(`${URL}/api/community`, { method: 'POST', headers, body: JSON.stringify({ type: 'white', text: `Card ${Math.random()}`, lang: 'en' }) });
+  assert.strictEqual((await card(outside)).status, 401);
+  assert.strictEqual((await card({ ...outside, 'x-workshop-code': 'ZZZZ' })).status, 401);
+  assert.strictEqual((await card({ ...outside, 'x-workshop-code': settings.workshop.code.toLowerCase() })).status, 201);
+  assert.strictEqual((await card({ ...lanJson, 'x-device-id': 'device-lan-12345' })).status, 201);
+  assert.deepStrictEqual(await (await fetch(`${URL}/api/access`, { headers: outside })).json(), { local: false, passwordRequired: false, workshop: false });
+  const rotated = await admin({ newWorkshopCode: true });
+  assert.notStrictEqual(rotated.workshop.code, settings.workshop.code);
+  assert.strictEqual((await card({ ...outside, 'x-workshop-code': settings.workshop.code })).status, 401, 'old code stops working');
+
+  // Site password.
+  assert.strictEqual((await fetch(`${URL}/api/admin/access`, { method: 'POST', headers: lanJson, body: JSON.stringify({ passwordEnabled: true }) })).status, 400, 'needs a password first');
+  assert.deepStrictEqual((await admin({ password: 'hunter22', passwordEnabled: true })).password, { enabled: true, set: true });
+  try {
+    assert.strictEqual((await fetch(`${URL}/api/packs`, { headers: outside })).status, 401);
+    assert.strictEqual((await fetch(`${URL}/api/packs`)).status, 200, 'LAN is never asked');
+    assert.strictEqual((await fetch(`${URL}/api/access/login`, { method: 'POST', headers: outside, body: JSON.stringify({ password: 'nope' }) })).status, 403);
+    const ok = await fetch(`${URL}/api/access/login`, { method: 'POST', headers: outside, body: JSON.stringify({ password: 'hunter22' }) });
+    const cookie = ok.headers.get('set-cookie').split(';')[0];
+    assert.strictEqual((await fetch(`${URL}/api/packs`, { headers: { ...outside, cookie } })).status, 200);
+
+    const connect = (opts) => new Promise((resolve) => {
+      const s = io(URL, { transports: ['websocket'], forceNew: true, ...opts });
+      sockets.push(s);
+      s.on('connect', () => resolve({ s, ok: true }));
+      s.on('connect_error', (e) => resolve({ s, ok: false, error: e.message }));
+    });
+    assert.strictEqual((await connect({ extraHeaders: { 'cf-connecting-ip': '203.0.113.7' } })).error, 'password_required');
+    assert.ok((await connect({ extraHeaders: { 'cf-connecting-ip': '203.0.113.7', cookie } })).ok);
+
+    // A Chromecast gets a pass for one room's TV screen, and nothing else.
+    const host = client();
+    const room = await host.call('room:create', { name: 'Caster', lang: 'en' });
+    const { token } = await (await fetch(`${URL}/api/access/screen-token?code=${room.code}`)).json();
+    const tv = await connect({ extraHeaders: { 'cf-connecting-ip': '198.51.100.9' }, auth: { watch: room.code, screenToken: token } });
+    assert.ok(tv.ok);
+    const call = (ev, p) => new Promise((res) => tv.s.timeout(1000).emit(ev, p, (err, r) => res(err ? 'refused' : r)));
+    assert.ok((await call('room:watch', { code: room.code })).ok);
+    assert.strictEqual(await call('room:create', { name: 'Sneaky', lang: 'en' }), 'refused');
+    assert.strictEqual((await connect({ extraHeaders: { 'cf-connecting-ip': '198.51.100.9' }, auth: { watch: 'ABCD', screenToken: token } })).ok, false);
+
+    // A new password logs everyone out.
+    await admin({ password: 'second-pass' });
+    assert.strictEqual((await fetch(`${URL}/api/packs`, { headers: { ...outside, cookie } })).status, 401);
+  } finally {
+    await admin({ passwordEnabled: false });
+  }
+});
+
 test('slideshow card sample: default packs per language, chosen packs, no pick 3', async () => {
   const fr = await (await fetch(`${URL}/api/showcase?lang=fr`)).json();
   assert.deepStrictEqual(fr.packs, ['fr-base', 'fr-quebec']);
@@ -72,7 +181,7 @@ test('slideshow card sample: default packs per language, chosen packs, no pick 3
   assert.strictEqual((await fetch(`${URL}/slideshow.html`)).status, 200);
 });
 
-test('admin status: open on this computer only, shows every game', async () => {
+test('admin status: open on the LAN only, shows every game', async () => {
   const [a, b] = [client(), client()];
   const created = await a.call('room:create', { name: 'Adminna', lang: 'fr' });
   await b.call('room:join', { code: created.code, name: 'Bob' });
@@ -376,6 +485,32 @@ test('black cards: no duplicates, and no repeats across games until the whole de
   assert.strictEqual(new Set(drawn.slice(0, total)).size, total, 'every prompt shows once before any repeats');
   assert.strictEqual(new Set(drawn.slice(total)).size, drawn.length - total, 'the next cycle has no repeats either');
   room.destroy();
+});
+
+test('a player who lost their session gets their seat back by name, only while disconnected', async () => {
+  const [a, b, c] = [client(), client(), client()];
+  const created = await a.call('room:create', { name: 'Alice', lang: 'en' });
+  const bob = await b.call('room:join', { code: created.code, name: 'Bob' });
+  assert.ok((await c.call('room:join', { code: created.code, name: 'Cara' })).ok);
+  assert.ok((await a.call('settings:update', { ...a.state.settings, blanks: 0, packs: ['en-base'] })).ok);
+  assert.ok((await a.call('game:start')).ok);
+  await until(() => b.state?.phase === 'playing');
+  const hand = b.state.me.hand.map((x) => x.id);
+
+  // While Bob is connected, nobody can take his name.
+  const thief = client();
+  assert.strictEqual((await thief.call('room:join', { code: created.code, name: 'bob' })).error, 'name_taken');
+
+  // Bob closes every tab (session gone), then joins again with his name: same seat, same hand.
+  b.disconnect();
+  await until(() => a.state.players.find((p) => p.id === bob.playerId)?.connected === false);
+  const again = client();
+  const back = await again.call('room:join', { code: created.code, name: ' Bob ' });
+  assert.ok(back.ok, back.error);
+  assert.strictEqual(back.playerId, bob.playerId);
+  await until(() => again.state?.me);
+  assert.deepStrictEqual(again.state.me.hand.map((x) => x.id), hand);
+  assert.strictEqual(a.state.players.length, 3);
 });
 
 test('room music style: host picks it, everyone gets it, it can change mid-game', async () => {

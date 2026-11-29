@@ -46,7 +46,17 @@ function setUrl(mut) {
 }
 
 // ---------- socket ----------
-const socket = io({ transports: ['websocket', 'polling'] });
+// A Chromecast gets a watch-only pass for its room (?st=) from the phone that cast it.
+const SCREEN_PASS = WATCH ? params.get('st') : null;
+const socket = io({ transports: ['websocket', 'polling'], auth: SCREEN_PASS ? { watch: WATCH, screenToken: SCREEN_PASS } : {} });
+// The site password is on, and this browser (outside the LAN) hasn't entered it yet.
+let locked = false;
+socket.on('connect_error', (e) => {
+  if (e.message !== 'password_required' || locked) return;
+  locked = true;
+  $('#conn').classList.add('hidden');
+  render();
+});
 let state = null;
 let prevState = null;
 let watchError = null;
@@ -66,6 +76,48 @@ function onJoined(res) {
   store.session = { code: res.code, token: res.token };
   setUrl((p) => p.set('room', res.code));
   if (window.parent !== window) window.parent.postMessage({ type: 'cae:joined', seat: SEAT, code: res.code }, location.origin);
+}
+
+// ---------- one game per browser ----------
+// Every tab of this browser shares the saved session. A second tab (opened to browse the Card
+// Workshop, say) asks the others first and leaves the game where it is. A tab that loses the game
+// to another tab or device keeps the session, so "Play here" can take it back.
+let bumped = null; // { code } while this tab's game is being played somewhere else
+let takeOver = false;
+const tabs = 'BroadcastChannel' in window ? new BroadcastChannel('cae.tabs') : null;
+tabs?.addEventListener('message', ({ data: m }) => {
+  if (m?.type === 'who' && m.prefix === prefix && state?.me && store.session?.token === m.token) {
+    tabs.postMessage({ type: 'here', prefix, token: m.token });
+  }
+});
+function openInAnotherTab(token) {
+  if (!tabs) return Promise.resolve(false);
+  return new Promise((resolve) => {
+    const onMsg = ({ data: m }) => { if (m?.type === 'here' && m.prefix === prefix && m.token === token) done(true); };
+    const done = (v) => { clearTimeout(timer); tabs.removeEventListener('message', onMsg); resolve(v); };
+    const timer = setTimeout(() => done(false), 300);
+    tabs.addEventListener('message', onMsg);
+    tabs.postMessage({ type: 'who', prefix, token });
+  });
+}
+function bump() {
+  if (!store.session) return;
+  bumped = { code: store.session.code };
+  state = null;
+  $('#conn').classList.add('hidden');
+  redrawHome();
+}
+function redrawHome() { if (current?.key === 'home') current = null; render(); }
+async function resumeSession() {
+  const res = await emit('room:resume', store.session);
+  if (res.ok) { bumped = null; return true; }
+  store.session = null; state = null; bumped = null; redrawHome();
+  return false;
+}
+function playHere() {
+  if (socket.connected) { resumeSession(); return; }
+  takeOver = true;
+  socket.connect();
 }
 
 let autoTried = false;
@@ -99,13 +151,18 @@ socket.on('connect', async () => {
   }
   const s = store.session;
   if (s) {
-    const res = await emit('room:resume', s);
-    if (res.ok) return;
-    store.session = null; state = null; render();
+    const skipCheck = takeOver;
+    takeOver = false;
+    if (!skipCheck && !state && await openInAnotherTab(s.token)) { bump(); return; }
+    if (await resumeSession()) return;
   }
   autoJoin();
 });
-socket.on('disconnect', () => { const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden'); });
+socket.on('disconnect', (reason) => {
+  // The server only hangs up on a player when their game was opened in another tab or device.
+  if (reason === 'io server disconnect') { if (!bumped) bump(); return; }
+  const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden');
+});
 socket.on('state', (s) => { prevState = state; state = s; render(); });
 // ---------- hand activity for the TV screen ----------
 // Tells the TV what this player is doing with their hand (never which cards), throttled.
@@ -160,8 +217,9 @@ function sendPresence(p, now = false) {
 let libSheet = null; // the open card/create sheet, so it can follow live changes
 
 socket.on('kicked', ({ reason }) => {
+  if (reason === 'other_device') { bump(); return; } // keep the session: the other tab is using it
   store.session = null; state = null; render();
-  toast(reason === 'other_device' ? t('otherDevice') : t('kicked'), 'err');
+  toast(t('kicked'), 'err');
 });
 
 // ---------- rendering ----------
@@ -175,6 +233,7 @@ const holdingFinal = () => state?.phase === 'gameOver' && !!state.winner && Date
 const quipFor = (s) => { const q = t('quips'); return q[hashStr(`${s.code}|${s.round}|${s.winner?.name}`) % q.length]; };
 
 function screenKey() {
+  if (locked) return 'lock';
   if (WATCH) return 'stream';
   if (location.hash === '#/workshop') return 'workshop';
   if (!state) return 'home';
@@ -184,7 +243,7 @@ function screenKey() {
   return 'game';
 }
 
-const screens = { home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library };
+const screens = { lock: Lock, home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library };
 
 function render() {
   // Start the drumroll before drawing, so the first frame with a winner still hides it.
@@ -360,6 +419,10 @@ function Home() {
     </div>
     <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
     <p class="tagline">${esc(t('tagline'))}</p>
+    ${bumped ? `<div class="panel bumped">
+      <b>${esc(t('openElsewhere'))}</b><small class="muted">${esc(t('openElsewhereDesc', bumped.code))}</small>
+      <button class="btn accent block" id="playHere">${esc(t('playHere'))}</button>
+    </div>` : ''}
     <div class="stack">
       <input class="input" id="name" maxlength="20" autocomplete="nickname" placeholder="${esc(t('yourName'))}" value="${esc(store.name)}">
       <button class="btn primary block" id="create">${esc(t('createGame'))}</button>
@@ -404,15 +467,42 @@ function Home() {
     if (res.ok) onJoined(res);
   };
   $('#join', el).onclick = join;
+  $('#playHere', el)?.addEventListener('click', playHere);
   codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
   if (params.get('room') && !store.name) setTimeout(() => nameIn.focus(), 400);
   bindSound(el);
   return { el };
 }
 
+// ---------- Password (outside visitors, when the host turned it on) ----------
+function Lock() {
+  const words = t('appName').split(' ');
+  const el = h(`<div class="screen home lock">
+    <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+    <form class="stack" id="lf">
+      <p class="tagline"><b>${esc(t('lockTitle'))}</b><br>${esc(t('lockDesc'))}</p>
+      <input class="input" id="pw" type="password" autocomplete="current-password" placeholder="${esc(t('password'))}" required>
+      <button class="btn primary block">${esc(t('enter'))}</button>
+    </form>
+  </div>`);
+  $('#lf', el).onsubmit = async (e) => {
+    e.preventDefault();
+    const btn = $('button', e.currentTarget);
+    btn.disabled = true;
+    const res = await fetch('/api/access/login', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ password: $('#pw', el).value }) }).catch(() => null);
+    const data = res ? await res.json().catch(() => ({})) : { error: 'network' };
+    btn.disabled = false;
+    if (res?.ok) { location.reload(); return; }
+    toast(tErr(data.error || 'network'), 'err');
+    vibrate(80);
+  };
+  setTimeout(() => $('#pw', el)?.focus(), 300);
+  return { el };
+}
+
 // ---------- Lobby ----------
 async function loadPacks(force) {
-  if (!ui.packs || force) ui.packs = await fetch('/api/packs').then((r) => r.json()).catch(() => []);
+  if (!ui.packs || force) ui.packs = await fetch('/api/packs').then((r) => r.json()).then((l) => (Array.isArray(l) ? l : [])).catch(() => []);
   return ui.packs;
 }
 
@@ -518,8 +608,9 @@ function Lobby() {
     const packs = ui.packs || [];
     const groups = [
       [t('communityPacks'), packs.filter((p) => p.community)],
-      ['English', packs.filter((p) => !p.community && p.lang === 'en')],
-      ['Français', packs.filter((p) => !p.community && p.lang === 'fr')],
+      [t('customPacks'), packs.filter((p) => p.custom)],
+      ['English', packs.filter((p) => !p.community && !p.custom && p.lang === 'en')],
+      ['Français', packs.filter((p) => !p.community && !p.custom && p.lang === 'fr')],
     ].filter(([, list]) => list.length);
     const stepper = (key, min, max) => `<div class="stepper">
         <button ${dis} data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}">−</button><span>${s[key]}</span>
@@ -538,7 +629,7 @@ function Lobby() {
       <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b></div>
         ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
           ${list.map((p) => `<button class="pack ${s.packs.includes(p.id) ? 'on' : ''}" ${dis} data-pack="${p.id}">
-            <b>${esc(p.name)}${p.community ? ` · ${p.lang.toUpperCase()}` : ''}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
+            <b>${esc(p.name)}${p.community || p.custom ? ` · ${p.lang.toUpperCase()}` : ''}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
         </div></div>`).join('')}
       </div>`;
     box.querySelectorAll('[data-step]').forEach((b) => {
@@ -928,40 +1019,110 @@ function GameOver() {
   return { el, update };
 }
 
-// ---------- Workshop ----------
+// ---------- Card Workshop: community cards and custom packs ----------
+// Outside the LAN, writing needs the 4-letter Workshop code (kept in this browser once entered).
+const WS_CODE = 'cae.workshopCode';
+const WS_DEST = 'cae.ws.dest';
+async function wsApi(url, opts = {}) {
+  const code = localStorage.getItem(WS_CODE);
+  let res;
+  try {
+    res = await fetch(url, {
+      ...opts,
+      headers: { 'content-type': 'application/json', 'x-device-id': store.device, ...(code ? { 'x-workshop-code': code } : {}), ...opts.headers },
+    });
+  } catch { throw new Error('network'); }
+  const data = res.status === 204 ? {} : await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(data.error || 'network');
+  return data;
+}
+
+// A one-line name prompt (pack names).
+const nameSheet = (title, value = '', ok = t('save')) => sheet(
+  `<h3>${esc(title)}</h3>
+   <form class="stack"><input class="input" maxlength="40" required value="${esc(value)}" placeholder="${esc(t('packName'))}">
+     <div class="row"><button type="button" class="btn grow" data-no>${esc(t('cancel'))}</button><button class="btn primary grow">${esc(ok)}</button></div></form>`,
+  (el, close) => {
+    const input = $('input', el);
+    setTimeout(() => { input.focus(); input.select(); }, 60);
+    $('[data-no]', el).onclick = () => close(null);
+    $('form', el).onsubmit = (e) => { e.preventDefault(); close(input.value.trim() || null); };
+  },
+);
+
 function Workshop() {
-  const ws = { type: 'black', lang: getLang(), filterType: '', sort: 'new', cards: [] };
+  const ws = { type: 'black', lang: getLang(), filterType: '', sort: 'new', cards: [], packs: [], dest: localStorage.getItem(WS_DEST) || 'community' };
+  const plus = ICONS.plus.replace('<svg', '<svg width="14" height="14"');
   const el = h(`<div class="screen">
     <div class="topbar"><button class="icon-btn" id="back">${ICONS.back}</button><h2>${esc(t('workshop'))}</h2></div>
-    <div class="stack">
-      <div class="segmented inv" id="type">
-        <button data-type="black" class="black">${esc(t('blackCard'))}</button><button data-type="white">${esc(t('whiteCard'))}</button>
+    <form class="panel ws-gate hidden" id="gate">
+      <b>${esc(t('wsLockTitle'))}</b><small class="muted">${esc(t('wsLockDesc'))}</small>
+      <div class="row"><input class="input code grow" id="gateCode" maxlength="4" autocomplete="off" autocapitalize="characters" placeholder="ABCD" required>
+        <button class="btn accent">${esc(t('unlock'))}</button></div>
+    </form>
+    <div class="hidden" id="body">
+      <div class="stack">
+        <div class="segmented inv" id="type">
+          <button data-type="black" class="black">${esc(t('blackCard'))}</button><button data-type="white">${esc(t('whiteCard'))}</button>
+        </div>
+        <div class="ws-preview" id="preview"></div>
+        <div>
+          <textarea class="input" id="text" rows="2" maxlength="160" placeholder="${esc(t('cardText'))}"></textarea>
+          <div class="row"><p class="hint grow" id="hint"></p><span class="charcount" id="count">0/160</span></div>
+        </div>
+        <div class="row">
+          <button class="btn small" id="blank">${esc(t('insertBlank'))} _</button>
+          <div class="spacer"></div>
+          <div class="lang-toggle" id="lang"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
+        </div>
+        <div><label class="lbl">${esc(t('author'))}</label><input class="input" id="author" maxlength="24" value="${esc(store.name)}"></div>
+        <div class="ws-dest"><label class="lbl">${esc(t('saveTo'))}</label><select class="select" id="dest"></select></div>
+        <button class="btn primary block" id="submit">${esc(t('submitCard'))}</button>
       </div>
-      <div class="ws-preview" id="preview"></div>
-      <div>
-        <textarea class="input" id="text" rows="2" maxlength="160" placeholder="${esc(t('cardText'))}"></textarea>
-        <div class="row"><p class="hint grow" id="hint"></p><span class="charcount" id="count">0/160</span></div>
+      <div class="panel ws-packs">
+        <div class="row"><h3 class="grow">${esc(t('myPacks'))}</h3>
+          <button class="btn small" id="newPack">${plus} ${esc(t('newPack'))}</button>
+          <button class="btn small" id="importPack">${esc(t('importPack'))}</button></div>
+        <div class="ws-pack-list" id="myPacks"></div>
+        <button class="btn small ghost block" id="browse">${esc(t('browsePacks'))}</button>
+        <input type="file" id="file" accept=".json,application/json" hidden>
       </div>
-      <div class="row">
-        <button class="btn small" id="blank">${esc(t('insertBlank'))} _</button>
-        <div class="spacer"></div>
-        <div class="lang-toggle" id="lang"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
-      </div>
-      <div><label class="lbl">${esc(t('author'))}</label><input class="input" id="author" maxlength="24" value="${esc(store.name)}"></div>
-      <button class="btn primary block" id="submit">${esc(t('submitCard'))}</button>
+      <div class="filters" id="filters"></div>
+      <div class="ws-list" id="list"></div>
     </div>
-    <div class="filters" id="filters"></div>
-    <div class="ws-list" id="list"></div>
   </div>`);
   const text = $('#text', el);
+  const authorName = () => $('#author', el).value.trim() || store.name;
   $('#back', el).onclick = () => { history.replaceState(null, '', location.pathname + location.search); render(); };
 
+  // ---- access ----
+  function setLocked(locked) {
+    $('#gate', el).classList.toggle('hidden', !locked);
+    $('#body', el).classList.toggle('hidden', locked);
+    if (locked) setTimeout(() => $('#gateCode', el).focus(), 300);
+    else { loadPacksList(); loadList(); }
+  }
+  function fail(e) {
+    if (e.message === 'workshop_locked') { localStorage.removeItem(WS_CODE); setLocked(true); }
+    toast(tErr(e.message), 'err');
+    vibrate(80);
+  }
+  $('#gate', el).onsubmit = async (e) => {
+    e.preventDefault();
+    const code = $('#gateCode', el).value.trim().toUpperCase();
+    try {
+      await wsApi('/api/workshop/unlock', { method: 'POST', body: JSON.stringify({ code }) });
+      localStorage.setItem(WS_CODE, code);
+      setLocked(false);
+    } catch (err) { toast(tErr(err.message), 'err'); vibrate(80); }
+  };
+
+  // ---- writing a card ----
   function preview(animate) {
     const value = text.value.trim();
     const blanks = (value.match(/_+/g) || []).length;
     const pick = Math.min(3, Math.max(1, blanks));
-    const p = $('#preview', el);
-    p.innerHTML = cardHTML({ type: ws.type, text: value || t('cardText'), pick, author: $('#author', el)?.value.trim() || store.name || undefined, cls: animate ? 'swap' : '' });
+    $('#preview', el).innerHTML = cardHTML({ type: ws.type, text: value || t('cardText'), pick, author: authorName() || undefined, cls: animate ? 'swap' : '' });
     $('#count', el).textContent = `${text.value.length}/160`;
   }
   function syncControls() {
@@ -974,17 +1135,7 @@ function Workshop() {
   el.querySelectorAll('#lang [data-lang]').forEach((b) => { b.onclick = () => { ws.lang = b.dataset.lang; syncControls(); loadList(); }; });
   text.addEventListener('input', () => preview(false));
   $('#author', el).addEventListener('input', () => preview(false));
-  $('#blank', el).onclick = () => {
-    const pos = text.selectionStart ?? text.value.length;
-    const v = text.value;
-    const ins = `${v[pos - 1] && v[pos - 1] !== ' ' ? ' ' : ''}_${v[pos] && v[pos] !== ' ' ? ' ' : ''}`;
-    text.value = v.slice(0, pos) + ins + v.slice(pos);
-    text.focus();
-    text.selectionStart = text.selectionEnd = pos + ins.length;
-    preview(false);
-  };
-
-  const api = (url, opts = {}) => fetch(url, { ...opts, headers: { 'content-type': 'application/json', 'x-device-id': store.device, ...opts.headers } });
+  $('#blank', el).onclick = () => insertBlankAt(text);
 
   $('#submit', el).onclick = async (e) => {
     const value = text.value.trim();
@@ -994,18 +1145,177 @@ function Workshop() {
     const btn = e.currentTarget;
     btn.disabled = true;
     try {
-      const res = await api('/api/community', { method: 'POST', body: JSON.stringify({ type: ws.type, text: value, lang: ws.lang, author }) });
-      const data = await res.json().catch(() => ({}));
-      if (!res.ok) { toast(tErr(data.error || 'network'), 'err'); return; }
+      const pack = ws.packs.find((p) => p.id === ws.dest);
+      if (pack) {
+        await wsApi(`/api/custom-packs/${pack.id}/cards`, { method: 'POST', body: JSON.stringify({ type: ws.type, text: value, author }) });
+        toast(t('addedToPack', pack.name));
+        loadPacksList();
+      } else {
+        await wsApi('/api/community', { method: 'POST', body: JSON.stringify({ type: ws.type, text: value, lang: ws.lang, author }) });
+        toast(t('cardAdded'));
+        loadList();
+      }
       $('#preview .card', el).classList.add('sent');
       vibrate([20, 40, 20]);
-      toast(t('cardAdded'));
       setTimeout(() => { text.value = ''; preview(true); }, 650);
       ui.packs = null;
-      loadList();
-    } catch { toast(tErr('network'), 'err'); } finally { btn.disabled = false; }
+    } catch (err) { fail(err); } finally { btn.disabled = false; }
   };
 
+  // ---- packs ----
+  const myPacks = () => ws.packs.filter((p) => p.mine);
+  function renderDest() {
+    if (ws.dest !== 'community' && !myPacks().some((p) => p.id === ws.dest)) ws.dest = 'community';
+    const sel = $('#dest', el);
+    sel.innerHTML = `<option value="community">${esc(t('destCommunity'))}</option>
+      ${myPacks().map((p) => `<option value="${esc(p.id)}">${esc(p.name)} · ${esc(p.lang.toUpperCase())}</option>`).join('')}
+      <option value="__new">${esc(t('newPackOption'))}</option>`;
+    sel.value = ws.dest;
+  }
+  function setDest(id) { ws.dest = id; localStorage.setItem(WS_DEST, id); renderDest(); }
+  $('#dest', el).onchange = async (e) => {
+    if (e.target.value !== '__new') { setDest(e.target.value); return; }
+    const p = await createPack();
+    setDest(p ? p.id : ws.dest);
+  };
+  function renderMyPacks() {
+    const box = $('#myPacks', el);
+    const mine = myPacks();
+    box.innerHTML = mine.length
+      ? mine.map((p) => `<button class="ws-pack" data-id="${esc(p.id)}"><b>${esc(p.name)}</b>
+          <small>${esc(t('cardsCount', p.black, p.white))} · ${esc(p.lang.toUpperCase())}</small></button>`).join('')
+      : `<p class="muted ws-empty">${esc(t('myPacksEmpty'))}</p>`;
+    box.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => packSheet(b.dataset.id); });
+  }
+  async function loadPacksList() {
+    try { ws.packs = await wsApi('/api/packs'); } catch { ws.packs = []; }
+    renderMyPacks();
+    renderDest();
+  }
+  async function createPack() {
+    const name = await nameSheet(t('newPack'), '', t('create'));
+    if (!name) return null;
+    try {
+      const p = await wsApi('/api/custom-packs', { method: 'POST', body: JSON.stringify({ name, lang: ws.lang, author: authorName() }) });
+      ui.packs = null;
+      await loadPacksList();
+      return p;
+    } catch (e) { fail(e); return null; }
+  }
+  async function importData(data) {
+    try {
+      const r = await wsApi('/api/custom-packs/import', { method: 'POST', body: JSON.stringify({ pack: data, author: authorName() }) });
+      toast(t('imported', r.added, r.skipped));
+      ui.packs = null;
+      await loadPacksList();
+      setDest(r.pack.id);
+      return r.pack;
+    } catch (e) { fail(e); return null; }
+  }
+  $('#newPack', el).onclick = async () => { const p = await createPack(); if (p) setDest(p.id); };
+  $('#importPack', el).onclick = () => $('#file', el).click();
+  $('#file', el).onchange = async (e) => {
+    const file = e.target.files[0];
+    e.target.value = '';
+    if (!file) return;
+    let data;
+    try { data = JSON.parse(await file.text()); } catch { toast(tErr('invalid_pack'), 'err'); return; }
+    importData(data);
+  };
+  $('#browse', el).onclick = () => {
+    const groups = [
+      [t('customPacks'), ws.packs.filter((p) => p.custom)],
+      [t('communityPacks'), ws.packs.filter((p) => p.community)],
+      ['English', ws.packs.filter((p) => !p.custom && !p.community && p.lang === 'en')],
+      ['Français', ws.packs.filter((p) => !p.custom && !p.community && p.lang === 'fr')],
+    ].filter(([, list]) => list.length);
+    sheet(`<h3>${esc(t('browsePacks'))}</h3><div class="ps-browse">
+      ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
+        ${list.map((p) => `<button class="pack" data-id="${esc(p.id)}"><b>${esc(p.name)}${p.custom || p.community ? ` · ${esc(p.lang.toUpperCase())}` : ''}</b>
+          <small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
+      </div></div>`).join('')}</div>`, (s, close) => {
+      s.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => { close(); packSheet(b.dataset.id); }; });
+    });
+  };
+
+  // One pack: its cards, and what you can do with it.
+  async function packSheet(id) {
+    let p;
+    try { p = await wsApi(`/api/packs/${encodeURIComponent(id)}`); } catch (e) { fail(e); return; }
+    let limit = 200;
+    sheet(`<div class="pack-sheet">
+        <h3 id="psName">${esc(p.name)}</h3>
+        <small class="muted" id="psMeta"></small>
+        <div class="row ps-actions">
+          <a class="btn small" href="/api/packs/${encodeURIComponent(id)}/export" download>${esc(t('exportPack'))}</a>
+          ${p.mine ? `<button class="btn small" data-rename>${esc(t('renamePack'))}</button><button class="btn small danger" data-delete>${esc(t('deletePack'))}</button>`
+    : `<button class="btn small" data-copy>${esc(t('copyToMine'))}</button>`}
+        </div>
+        <div class="ps-cards" id="psCards"></div>
+      </div>`, (s, close) => {
+      function draw() {
+        const black = p.cards.filter((c) => c.type === 'black').length;
+        $('#psName', s).textContent = p.name;
+        $('#psMeta', s).textContent = `${t('cardsCount', black, p.cards.length - black)} · ${p.lang.toUpperCase()}${p.author ? ` · ${t('by')} ${p.author}` : ''}`;
+        const list = $('#psCards', s);
+        if (!p.cards.length) { list.innerHTML = `<p class="muted ws-empty">${esc(t('packEmpty'))}</p>`; return; }
+        list.innerHTML = p.cards.slice(0, limit).map((c) => `<div class="ps-card ${c.type}"><span>${esc(c.text)}</span>
+            ${p.mine ? `<button data-rm="${esc(c.id)}" aria-label="${esc(t('delete'))}">×</button>` : ''}</div>`).join('')
+          + (p.cards.length > limit ? `<button class="btn small block" data-more>${esc(t('showAllCards', p.cards.length))}</button>` : '');
+        $('[data-more]', list)?.addEventListener('click', () => { limit = Infinity; draw(); });
+        list.querySelectorAll('[data-rm]').forEach((b) => {
+          b.onclick = async () => {
+            try {
+              await wsApi(`/api/custom-packs/${encodeURIComponent(id)}/cards/${encodeURIComponent(b.dataset.rm)}`, { method: 'DELETE' });
+              p.cards = p.cards.filter((c) => c.id !== b.dataset.rm);
+              draw();
+              loadPacksList();
+              ui.packs = null;
+            } catch (e) { fail(e); }
+          };
+        });
+      }
+      draw();
+      $('[data-rename]', s)?.addEventListener('click', async () => {
+        const name = await nameSheet(t('renamePack'), p.name);
+        if (!name) return;
+        try { p = { ...p, ...(await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })) }; draw(); loadPacksList(); ui.packs = null; } catch (e) { fail(e); }
+      });
+      $('[data-delete]', s)?.addEventListener('click', async () => {
+        if (!(await confirmSheet(t('deletePackConfirm', p.name)))) return;
+        try { await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'DELETE' }); close(); loadPacksList(); ui.packs = null; } catch (e) { fail(e); }
+      });
+      $('[data-copy]', s)?.addEventListener('click', async () => {
+        try { if (await importData(await wsApi(`/api/packs/${encodeURIComponent(id)}/export`))) close(); } catch (e) { fail(e); }
+      });
+    });
+  }
+
+  // A community card into one of my packs.
+  async function addToPack(card) {
+    const mine = myPacks();
+    let pack = null;
+    if (!mine.length) pack = await createPack();
+    else {
+      const picked = await sheet(`<h3>${esc(t('pickPack'))}</h3><div class="ws-pack-list">
+          ${mine.map((p) => `<button class="ws-pack" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
+          <button class="btn small block" data-new>${plus} ${esc(t('newPack'))}</button></div>`, (s, close) => {
+        s.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => close(b.dataset.id); });
+        $('[data-new]', s).onclick = () => close('__new');
+      });
+      if (picked === '__new') pack = await createPack();
+      else pack = mine.find((p) => p.id === picked) || null;
+    }
+    if (!pack) return;
+    try {
+      await wsApi(`/api/custom-packs/${pack.id}/cards`, { method: 'POST', body: JSON.stringify({ type: card.type, text: card.text, author: card.author }) });
+      toast(t('addedToPack', pack.name));
+      loadPacksList();
+      ui.packs = null;
+    } catch (e) { fail(e); }
+  }
+
+  // ---- community cards ----
   function renderFilters() {
     const f = $('#filters', el);
     const b = ws.cards.filter((c) => c.type === 'black').length;
@@ -1028,20 +1338,26 @@ function Workshop() {
     list.querySelector('.empty')?.remove();
     keyed(list, cards, (c) => c.id, (c) => {
       const item = h(`<div class="item">${cardHTML({ type: c.type, text: c.text, pick: c.pick, author: c.author })}
-        <div class="actions"><button data-like>♥ <span></span></button>${c.mine ? `<button data-del>${esc(t('delete'))}</button>` : ''}</div></div>`);
+        <div class="actions"><button data-like>♥ <span></span></button><button data-pack>${esc(t('addToPack'))}</button>
+          ${c.mine ? `<button data-del>${esc(t('delete'))}</button>` : ''}</div></div>`);
       $('[data-like]', item).onclick = async (e) => {
         const btn = e.currentTarget;
-        const res = await api(`/api/community/${c.id}/like`, { method: 'POST' });
-        if (!res.ok) return;
-        const upd = await res.json();
-        Object.assign(ws.cards.find((x) => x.id === c.id), upd);
-        btn.classList.add('pop');
-        renderList();
+        try {
+          Object.assign(ws.cards.find((x) => x.id === c.id), await wsApi(`/api/community/${c.id}/like`, { method: 'POST' }));
+          btn.classList.add('pop');
+          renderList();
+        } catch (err) { fail(err); }
       };
+      $('[data-pack]', item).onclick = () => addToPack(c);
       $('[data-del]', item)?.addEventListener('click', async () => {
         if (!(await confirmSheet(t('deleteConfirm')))) return;
-        const res = await api(`/api/community/${c.id}`, { method: 'DELETE' });
-        if (res.ok) { ws.cards = ws.cards.filter((x) => x.id !== c.id); ui.packs = null; renderFilters(); renderList(); }
+        try {
+          await wsApi(`/api/community/${c.id}`, { method: 'DELETE' });
+          ws.cards = ws.cards.filter((x) => x.id !== c.id);
+          ui.packs = null;
+          renderFilters();
+          renderList();
+        } catch (err) { fail(err); }
       });
       return item;
     }, (item, c) => {
@@ -1052,9 +1368,7 @@ function Workshop() {
   }
 
   async function loadList() {
-    try {
-      ws.cards = await api(`/api/community?lang=${ws.lang}`).then((r) => r.json());
-    } catch { ws.cards = []; }
+    try { ws.cards = await wsApi(`/api/community?lang=${ws.lang}`); } catch { ws.cards = []; }
     $('#list', el).innerHTML = '';
     renderFilters();
     renderList();
@@ -1062,7 +1376,7 @@ function Workshop() {
 
   syncControls();
   preview(false);
-  loadList();
+  wsApi('/api/access').then((a) => setLocked(!a.workshop)).catch(() => setLocked(true));
   return { el };
 }
 

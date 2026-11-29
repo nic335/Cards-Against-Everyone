@@ -98,6 +98,13 @@ class Room {
     return p;
   }
 
+  // A player who lost their session (closed every tab, cleared the browser, switched phones) gets
+  // their seat back by joining again with the same name, but only while that seat is disconnected.
+  findDisconnected(name) {
+    name = String(name || '').replace(/\s+/g, ' ').trim().toLowerCase();
+    return [...this.players.values()].find((p) => !p.isBot && !p.sim && !p.connected && p.name.toLowerCase() === name);
+  }
+
   findByToken(token) {
     if (typeof token !== 'string' || !token) return undefined;
     return [...this.players.values()].find((p) => p.token === token && !p.isBot && !p.sim);

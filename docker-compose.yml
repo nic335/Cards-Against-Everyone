@@ -11,14 +11,16 @@ services:
       # <port on this computer>:<port inside the container>. Change HOST_PORT in .env, not the 3000.
       - "${HOST_PORT:-3000}:3000"
     environment:
-      # Opens the control panel (/admin.html). Inside Docker it always asks for this key.
+      # Opens the control panel (/admin.html) from outside the LAN (the LAN needs no key).
       ADMIN_KEY: ${ADMIN_KEY:-}
       # Optional: developer tools (bots) for whoever opens /?dev=<key>. Leave empty to keep them off.
       DEV_KEY: ${DEV_KEY:-}
       # Optional: Google Cast receiver app id; shows "Cast to TV" in the lobby.
       CAST_APP_ID: ${CAST_APP_ID:-}
+      # Set to off to treat the LAN as outside too (needed with router port forwarding).
+      TRUST_LAN: ${TRUST_LAN:-}
     volumes:
-      # Keeps community cards across restarts and updates.
+      # Keeps community cards, custom packs and access settings across restarts and updates.
       - cae-data:/data
     restart: unless-stopped
 

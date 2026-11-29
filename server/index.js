@@ -5,6 +5,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const cards = require('./cards');
+const access = require('./access');
 const { RoomManager, GameError } = require('./game');
 const { driveBots } = require('./bots');
 
@@ -14,7 +15,19 @@ const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
 app.set('trust proxy', true);
-app.use(express.json({ limit: '10kb' }));
+// Small bodies everywhere, except a pack being imported from a file.
+const smallJson = express.json({ limit: '10kb' });
+const packJson = express.json({ limit: '2mb' });
+app.use((req, res, next) => (req.path === '/api/custom-packs/import' ? packJson : smallJson)(req, res, next));
+// With the site password on, outside visitors reach only the pages and the password check
+// until they log in (the game itself refuses their socket too, see io.use below).
+const OPEN_API = new Set(['/api/access', '/api/access/login', '/api/showcase', '/api/dev']);
+app.use('/api', (req, res, next) => {
+  // The admin API checks for itself (LAN or ADMIN_KEY).
+  if (OPEN_API.has(req.baseUrl + req.path) || req.path.startsWith('/admin/')) return next();
+  if (access.siteAllowed(req.headers, req.socket.remoteAddress)) return next();
+  res.status(401).json({ error: 'password_required' });
+});
 
 // ---------- versioned app page ----------
 // The page asks for its code as /js/app.js?v=<version> (and maps every module import the same way),
@@ -52,7 +65,7 @@ app.use(express.static(PUBLIC, {
 // ---------- community cards REST API ----------
 const viewerOf = (req) => String(req.get('x-device-id') || '');
 const sendError = (res, e) => {
-  const status = { not_found: 404, forbidden: 403, rate_limited: 429 }[e.message] || 400;
+  const status = { not_found: 404, forbidden: 403, rate_limited: 429, workshop_locked: 401, too_many_attempts: 429, wrong_password: 403, password_required: 401 }[e.message] || 400;
   res.status(status).json({ error: e.message });
 };
 
@@ -66,7 +79,85 @@ function rateLimit(req) {
   recentPosts.set(key, list);
 }
 
-app.get('/api/packs', (req, res) => res.json(cards.listPacks()));
+// ---------- access: site password and Workshop code (see access.js) ----------
+const who = (req) => access.clientAddress(req.headers, req.socket.remoteAddress);
+const local = (req) => access.isLocal(req.headers, req.socket.remoteAddress);
+function workshopAllowed(req) {
+  return adminAllowed(req) || access.workshopAllowed(req.headers, req.socket.remoteAddress, req.get('x-workshop-code'), who(req));
+}
+function requireWorkshop(req, res, next) {
+  try {
+    if (!workshopAllowed(req)) throw new Error('workshop_locked');
+    next();
+  } catch (e) { sendError(res, e); }
+}
+app.get('/api/access', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    res.json({ local: local(req), passwordRequired: !access.siteAllowed(req.headers, req.socket.remoteAddress), workshop: workshopAllowed(req) });
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/access/login', (req, res) => {
+  try {
+    const cookie = access.login(req.body?.password, who(req));
+    if (cookie) res.set('Set-Cookie', cookie);
+    res.json({ ok: true });
+  } catch (e) { sendError(res, e); }
+});
+// A watch-only pass for one room, handed to a Chromecast by the phone that casts.
+app.get('/api/access/screen-token', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  const code = String(req.query.code || '').toUpperCase();
+  res.json({ token: access.passwordOn() && /^[A-Z]{4}$/.test(code) ? access.screenToken(code) : null });
+});
+app.post('/api/workshop/unlock', (req, res) => {
+  try {
+    if (access.workshopAllowed(req.headers, req.socket.remoteAddress, req.body?.code, who(req))) res.json({ ok: true });
+    else res.status(403).json({ error: 'wrong_code' });
+  } catch (e) { sendError(res, e); }
+});
+
+// ---------- card packs ----------
+app.get('/api/packs', (req, res) => res.json(cards.listPacks(viewerOf(req))));
+app.get('/api/packs/:id', (req, res) => {
+  try { res.json(cards.getPack(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+app.get('/api/packs/:id/export', (req, res) => {
+  try {
+    const pack = cards.exportPack(req.params.id);
+    const file = pack.name.normalize('NFKD').replace(/[^\w\s-]/g, '').trim().replace(/\s+/g, '-').toLowerCase() || 'pack';
+    res.set('Content-Disposition', `attachment; filename="${file}.json"`).type('json').send(JSON.stringify(pack, null, 1));
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs', requireWorkshop, (req, res) => {
+  try {
+    rateLimit(req);
+    const { name, lang, author } = req.body || {};
+    res.status(201).json(cards.createPack({ name, lang, author, ownerId: viewerOf(req) }));
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/import', requireWorkshop, (req, res) => {
+  try {
+    rateLimit(req);
+    res.status(201).json(cards.importPack(req.body?.pack, { author: req.body?.author, ownerId: viewerOf(req) }));
+  } catch (e) { sendError(res, e); }
+});
+app.patch('/api/custom-packs/:id', requireWorkshop, (req, res) => {
+  try { res.json(cards.updatePack(req.params.id, { name: req.body?.name, lang: req.body?.lang }, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+app.delete('/api/custom-packs/:id', requireWorkshop, (req, res) => {
+  try { cards.deletePack(req.params.id, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/:id/cards', requireWorkshop, (req, res) => {
+  try {
+    rateLimit(req);
+    const { type, text, author } = req.body || {};
+    res.status(201).json(cards.addPackCard(req.params.id, { type, text, author }, viewerOf(req)));
+  } catch (e) { sendError(res, e); }
+});
+app.delete('/api/custom-packs/:id/cards/:cardId', requireWorkshop, (req, res) => {
+  try { cards.removePackCard(req.params.id, req.params.cardId, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
+});
 
 // A random sample of cards for the slideshow (attract mode). ?lang=fr|en, ?packs=id,id
 const sample = (arr, n) => {
@@ -91,7 +182,7 @@ app.get('/api/community', (req, res) => {
   res.json(cards.listCommunity({ lang: req.query.lang, type: req.query.type, viewerId: viewerOf(req) }));
 });
 
-app.post('/api/community', (req, res) => {
+app.post('/api/community', requireWorkshop, (req, res) => {
   try {
     rateLimit(req);
     const card = cards.addCommunityCard({ ...req.body, authorId: viewerOf(req) });
@@ -99,11 +190,11 @@ app.post('/api/community', (req, res) => {
   } catch (e) { sendError(res, e); }
 });
 
-app.delete('/api/community/:id', (req, res) => {
+app.delete('/api/community/:id', requireWorkshop, (req, res) => {
   try { cards.deleteCommunityCard(req.params.id, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
 });
 
-app.post('/api/community/:id/like', (req, res) => {
+app.post('/api/community/:id/like', requireWorkshop, (req, res) => {
   try { res.json(cards.toggleLike(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
 
@@ -122,7 +213,6 @@ const rooms = new RoomManager((room) => broadcast(room));
 // Open without a key only to a browser on this computer, and never through a proxy or tunnel
 // (cloudflared, nginx...) since those also connect from localhost. Anywhere else needs ADMIN_KEY.
 const ADMIN_KEY = process.env.ADMIN_KEY || '';
-const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
 function adminAllowed(req) {
   const given = String(req.get('x-admin-key') || '');
   if (ADMIN_KEY && given) {
@@ -130,8 +220,7 @@ function adminAllowed(req) {
     const b = Buffer.from(ADMIN_KEY);
     return a.length === b.length && crypto.timingSafeEqual(a, b);
   }
-  const proxied = ['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip'].some((h) => req.get(h));
-  return LOOPBACK.has(req.socket.remoteAddress) && !proxied;
+  return local(req);
 }
 const startedAt = Date.now();
 app.get('/api/admin/status', (req, res) => {
@@ -159,6 +248,18 @@ app.get('/api/admin/status', (req, res) => {
     },
     rooms: list,
   });
+});
+app.get('/api/admin/access', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required' });
+  res.json({ ...access.adminView(), you: { local: local(req), address: who(req) } });
+});
+app.post('/api/admin/access', (req, res) => {
+  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required' });
+  try {
+    const { passwordEnabled, password, workshopEnabled, newWorkshopCode } = req.body || {};
+    res.json(access.update({ passwordEnabled, password, workshopEnabled, newWorkshopCode }));
+  } catch (e) { sendError(res, e); }
 });
 const watchRoom = (code) => `watch:${code}`;
 
@@ -198,7 +299,23 @@ function attach(socket, room, player) {
   return { code: room.code, playerId: player.id, token: player.token };
 }
 
+// Outside visitors need the site password (its cookie) to connect, except a TV screen with a
+// watch-only pass for its room (a Chromecast, which can't type the password).
+io.use((socket, next) => {
+  const { headers, address } = socket.handshake;
+  const remote = socket.conn.remoteAddress || address;
+  if (access.siteAllowed(headers, remote)) return next();
+  const { watch, screenToken } = socket.handshake.auth || {};
+  if (access.screenTokenValid(watch, screenToken)) { socket.data.watchOnly = String(watch).toUpperCase(); return next(); }
+  next(new Error('password_required'));
+});
+
 io.on('connection', (socket) => {
+  const watchOnly = socket.data.watchOnly; // kept here: leaving a room resets socket.data
+  if (watchOnly) {
+    socket.use(([event, payload], next) => (event === 'room:watch' && String(payload?.code || '').toUpperCase() === watchOnly ? next() : next(new Error('forbidden'))));
+    socket.on('error', () => {});
+  }
   const handle = (event, fn) => {
     socket.on(event, (payload, ack) => {
       const reply = typeof ack === 'function' ? ack : () => {};
@@ -282,7 +399,7 @@ io.on('connection', (socket) => {
     const room = rooms.get(code);
     if (!room) throw new GameError('room_not_found');
     if (socket.data.code !== room.code) leaveCurrent();
-    return attach(socket, room, room.addPlayer(name));
+    return attach(socket, room, room.findDisconnected(name) || room.addPlayer(name));
   });
 
   handle('room:resume', ({ code, token }) => {
@@ -355,4 +472,8 @@ io.on('connection', (socket) => {
   });
 });
 
-server.listen(PORT, () => console.log(`Cards Against Everyone running on http://localhost:${PORT}`));
+server.listen(PORT, () => {
+  console.log(`Cards Against Everyone running on http://localhost:${PORT}`);
+  const a = access.adminView();
+  console.log(`Visitors from outside the LAN: site password ${a.password.enabled ? 'on' : 'off'}, Card Workshop code ${a.workshop.enabled ? a.workshop.code : 'off'} (change these in /admin.html)`);
+});

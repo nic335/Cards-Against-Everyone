@@ -34,10 +34,12 @@
     }
 
     let shown = '';
-    function show({ code, lang } = {}) {
+    function show({ code, lang, token } = {}) {
       if (lang === 'en' || lang === 'fr') setLang(lang, false);
       code = /^[A-Z0-9]{4,8}$/i.test(code || '') ? code.toUpperCase() : '';
-      const src = code ? `/?watch=${code}&cast=1&lang=${getLang()}` : '';
+      // token: a watch-only pass for this room when the site password is on (this TV can't type it).
+      const pass = typeof token === 'string' && token ? `&st=${encodeURIComponent(token)}` : '';
+      const src = code ? `/?watch=${code}&cast=1&lang=${getLang()}${pass}` : '';
       if (src === shown) return;
       shown = src;
       paintIdle();
@@ -56,7 +58,7 @@
     } else {
       // Opened in a normal browser (testing): /cast.html?code=ABCD&lang=fr
       const p = new URLSearchParams(location.search);
-      show({ code: p.get('code'), lang: p.get('lang') });
+      show({ code: p.get('code'), lang: p.get('lang'), token: p.get('st') });
     }
   </script>
 </body>

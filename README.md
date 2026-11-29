@@ -24,7 +24,7 @@
 - [House rules and settings](#house-rules-and-settings)
 - [The TV screen](#the-tv-screen)
 - [Card Library: edit cards together, live](#card-library-edit-cards-together-live)
-- [Card Workshop: community cards](#card-workshop-community-cards)
+- [Card Workshop: community cards and custom packs](#card-workshop-community-cards-and-custom-packs)
 - [Card packs](#card-packs)
 - [Run it yourself](#run-it-yourself)
 - [Development](#development)
@@ -214,7 +214,7 @@ When the host turns on **Card editing** before starting, everyone in the room ge
   <img src="docs/screenshots/library-create.webp" alt="Writing a new card" width="240">
 </p>
 
-## Card Workshop: community cards
+## Card Workshop: community cards and custom packs
 
 From the home screen (or **Add a card** in the lobby), anyone can write black or white cards in English or French. They are saved on the server and offered in every game as the **Community Cards** pack. You can browse everyone's cards, like your favorites and delete your own.
 
@@ -223,6 +223,30 @@ From the home screen (or **Add a card** in the lobby), anyone can write black or
 </p>
 
 Tips: use `_` for each blank (up to 3). A black card with no blank is read as a question. Cards are up to 160 characters.
+
+### Custom packs
+
+Keep your own cards together in a pack, then pick it in the lobby like any other (it shows under **Custom packs**).
+
+- **Make a pack** with **New pack** under **My packs**, or pick **+ New pack…** in **Save to**.
+- **Add cards** by choosing the pack in **Save to** before saving a card, or with **+ Pack** on any community card.
+- **Open a pack** to see its cards, remove one (×), rename it or delete it.
+- **Export** downloads any pack (yours, someone else's or a built-in one) as a `.json` file in the same layout as `data/packs/*.json`. **Import** turns such a file into a new pack of yours; cards that are empty, too long or repeated are skipped. **Copy to my packs** does both in one step.
+
+Every custom pack can be picked by everyone on the server, but only the browser that made it can change it (like community cards). Exporting it is the way to keep a copy. Packs are saved in `$DATA_DIR/custom-packs.json`.
+
+## Access from outside your network
+
+People on your **LAN** never need a password or code: this computer, phones and laptops on the Wi-Fi opening `http://<this-computer's-IP>:3000`, and Docker's own network. Everyone else (**outside**) can be asked for:
+
+- **A site password** (off until you set one): a password screen before they can play at all.
+- **A Card Workshop code** (on by default): 4 letters before they can write cards, like them or manage packs. Browsing and playing stay open.
+
+Turn both on or off, set the password and get a new code in the control panel (`/admin.html`, section **Access**). The code is also printed in the server log at startup. A new password signs everyone outside out; a new code stops the old one working. Wrong guesses are limited to 10 per 15 minutes per address. A Chromecast receives a watch-only pass for its room from the phone that casts, so it needs no password.
+
+How the server tells them apart: a connection is **LAN** when it comes from a private address (`10.x`, `172.16–31.x`, `192.168.x`, loopback) **and** carries no proxy header. Tunnels and reverse proxies (Cloudflare, nginx, Caddy…) connect from your own machine but always add a forwarding header, so their visitors count as outside. That also means a friend on your Wi-Fi who opens your public address (e.g. `cards.example.com`) counts as outside; give them the LAN address instead.
+
+> **Port forwarding with Docker Desktop:** Docker Desktop's port relay makes *every* connection look like it comes from the Docker network, including strangers arriving through a forwarded port. Use a tunnel instead, or start the server with `TRUST_LAN=off` (everyone is treated as outside, and the control panel then needs `ADMIN_KEY`). The **Access** section shows how the server sees the browser you're using, so you can check from a phone on mobile data.
 
 ## Card packs
 
@@ -285,11 +309,12 @@ Open `http://localhost:3000` (or your `HOST_PORT`). Everything you'd want to cha
 | Setting in `.env` | What it does |
 |---|---|
 | `HOST_PORT` | The port players connect to (and the one to forward on your router). The game keeps using 3000 inside the container. |
-| `ADMIN_KEY` | Key for the control panel. Inside Docker the panel always asks for it, even on the same computer. |
+| `ADMIN_KEY` | Key for the control panel from outside your LAN. On the LAN it opens without one. |
 | `DEV_KEY` | Optional: turns the developer tools (fake players) on for whoever opens `/?dev=<key>`. |
 | `CAST_APP_ID` | Optional: shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)). |
+| `TRUST_LAN` | Optional: `off` treats the LAN as outside too. Set it if you forward a port on your router instead of using a tunnel ([why](#access-from-outside-your-network)). |
 
-Useful commands: `docker compose logs -f` (see what's happening), `docker compose up -d --build` (after updating the code), `docker compose down` (stop). Community cards live in the `cae-data` volume, so they survive updates and restarts. The container has a health check, so `docker ps` (or Portainer, Unraid…) shows whether the game is healthy.
+Useful commands: `docker compose logs -f` (see what's happening), `docker compose up -d --build` (after updating the code), `docker compose down` (stop). Community cards, custom packs and access settings live in the `cae-data` volume, so they survive updates and restarts. The container has a health check, so `docker ps` (or Portainer, Unraid…) shows whether the game is healthy.
 
 #### With plain Docker
 
@@ -307,19 +332,22 @@ On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is pi
 | Variable | Default | Purpose |
 |---|---|---|
 | `PORT` | `3000` | HTTP port |
-| `DATA_DIR` | `./data` | Where community cards (`community.json`) are saved |
+| `DATA_DIR` | `./data` | Where community cards (`community.json`), custom packs (`custom-packs.json`) and access settings (`access.json`) are saved |
 | `NODE_ENV` | | Set to `production` to turn off the developer tools |
 | `DEV_KEY` | | Turns the developer tools back on in production for whoever opens `/?dev=<key>` |
-| `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from other devices, by entering this key |
+| `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from outside your LAN, by entering this key |
 | `CAST_APP_ID` | | Google Cast receiver application id; shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)) |
+| `TRUST_LAN` | | Set to `off` to treat the LAN as outside too ([access](#access-from-outside-your-network)) |
 
 ### Control panel
 
 Open **`/admin.html`** to see every game on the server, live (refreshed every 2 seconds): games in progress, players online, TV screens, connections, uptime and memory, then one card per room with its status and round, the current black card, who has played and who everyone is waiting on, each player's score and connection, the room's settings and music, the cards left in the deck, plus **Watch** and **Copy invite** buttons.
 
-It opens freely only in a browser on the computer running the server. From any other device, and through a tunnel or reverse proxy (which also connect from that computer), it asks for the `ADMIN_KEY` the server was started with; if no key is set, it stays closed to them.
+It also holds the **Access** settings: the site password and the Card Workshop code ([details](#access-from-outside-your-network)).
 
-Games live in memory: restarting the server ends the games in progress (community cards are kept).
+It opens freely on your LAN. From outside (including through a tunnel or reverse proxy), it asks for the `ADMIN_KEY` the server was started with; if no key is set, it stays closed to them.
+
+Games live in memory: restarting the server ends the games in progress (community cards, custom packs and access settings are kept).
 
 ---
 
