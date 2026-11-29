@@ -355,6 +355,29 @@ test('card library changes reach the decks (before and during a game)', () => {
   plain.destroy();
 });
 
+test('black cards: no duplicates, and no repeats across games until the whole deck was seen', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('DECK', 'fr', () => {});
+  const host = room.addPlayer('Host');
+  room.addPlayer('P2');
+  room.addPlayer('P3');
+  room.updateSettings(host.id, { ...room.settings, packs: ['fr-base'] });
+  const total = new Set(room.library.deckCards().black.map((b) => b.text.toLowerCase())).size;
+  assert.ok(total > 40, 'pack is big enough for the test');
+
+  // Three games of 20 rounds each, back to back in the same room (like "play again").
+  const drawn = [];
+  for (let game = 0; game < 3; game++) {
+    room.start(host.id);
+    drawn.push(room.black.text.toLowerCase());
+    for (let r = 1; r < 20; r++) { room.newRound(); drawn.push(room.black.text.toLowerCase()); }
+    room.endGame(host.id);
+  }
+  assert.strictEqual(new Set(drawn.slice(0, total)).size, total, 'every prompt shows once before any repeats');
+  assert.strictEqual(new Set(drawn.slice(total)).size, drawn.length - total, 'the next cycle has no repeats either');
+  room.destroy();
+});
+
 test('room music style: host picks it, everyone gets it, it can change mid-game', async () => {
   const [a, b, c] = [client(), client(), client()];
   const created = await a.call('room:create', { name: 'Host', lang: 'en' });

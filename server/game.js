@@ -60,6 +60,9 @@ class Room {
     this.timers = {};
     this.simSpeed = 'normal';
     this.screens = 0;
+    // Prompts already shown in this room (lowercased text), kept across games so "play again"
+    // deals the ones nobody has seen yet before repeating any. Cleared once the whole deck was seen.
+    this.seenBlack = new Set();
     this.resetGame();
   }
 
@@ -229,11 +232,16 @@ class Room {
     // The library applies this room's edits, removals and new cards (when card editing is on).
     const { black, white } = this.library.deckCards();
     const uniqWhite = [...new Map(white.map((w) => [w.text.toLowerCase(), w])).values()];
-    if (black.length < 1) throw new GameError('not_enough_black');
+    const uniqBlack = [...new Map(black.map((b) => [b.text.toLowerCase(), b])).values()];
+    if (uniqBlack.length < 1) throw new GameError('not_enough_black');
     if (uniqWhite.length < humans.length * this.settings.handSize + 20) throw new GameError('not_enough_white');
 
     this.resetGame();
-    this.blackDeck = new Deck(black);
+    // Unseen prompts are drawn first; the ones from earlier games wait in the discard pile.
+    const seen = (b) => this.seenBlack.has(b.text.toLowerCase());
+    if (uniqBlack.every(seen)) this.seenBlack.clear();
+    this.blackDeck = new Deck(uniqBlack.filter((b) => !seen(b)));
+    this.blackDeck.discard = uniqBlack.filter(seen);
     this.whiteDeck = new Deck([
       ...uniqWhite.map((w) => ({ ...w })),
       ...Array.from({ length: this.settings.blanks }, () => ({ text: '', blank: true })),
@@ -317,7 +325,9 @@ class Room {
     this.czarId = humansInOrder[idx];
 
     if (this.black) this.blackDeck.discard.push(this.black);
+    if (!this.blackDeck.draw.length) this.seenBlack.clear(); // every prompt was shown: start a fresh cycle
     this.black = this.blackDeck.take();
+    this.seenBlack.add(this.black.text.toLowerCase());
     this.round += 1;
     this.submissions = [];
     this.focusSub = null;
