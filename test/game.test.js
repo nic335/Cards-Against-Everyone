@@ -72,6 +72,32 @@ test('slideshow card sample: default packs per language, chosen packs, no pick 3
   assert.strictEqual((await fetch(`${URL}/slideshow.html`)).status, 200);
 });
 
+test('admin status: open on this computer only, shows every game', async () => {
+  const [a, b] = [client(), client()];
+  const created = await a.call('room:create', { name: 'Adminna', lang: 'fr' });
+  await b.call('room:join', { code: created.code, name: 'Bob' });
+
+  const res = await fetch(`${URL}/api/admin/status`);
+  assert.strictEqual(res.status, 200, 'a browser on this computer gets in without a key');
+  const data = await res.json();
+  assert.ok(data.server.rooms >= 1 && data.server.connections >= 2);
+  const r = data.rooms.find((x) => x.code === created.code);
+  assert.ok(r, 'the new room is listed');
+  assert.strictEqual(r.phase, 'lobby');
+  assert.strictEqual(r.host, 'Adminna');
+  assert.deepStrictEqual(r.players.map((p) => [p.name, p.host, p.connected]), [['Adminna', true, true], ['Bob', false, true]]);
+  assert.ok(Array.isArray(r.settings.packs) && r.settings.musicStyle);
+  assert.ok(!JSON.stringify(r).includes('token'), 'no session tokens in the summary');
+
+  // Through a tunnel or reverse proxy (which also connects from localhost) a key is required.
+  for (const header of [{ 'x-forwarded-for': '203.0.113.9' }, { 'cf-connecting-ip': '203.0.113.9' }]) {
+    const blocked = await fetch(`${URL}/api/admin/status`, { headers: header });
+    assert.strictEqual(blocked.status, 401);
+    assert.deepStrictEqual(await blocked.json(), { error: 'admin_key_required', keyConfigured: false });
+  }
+  assert.strictEqual((await fetch(`${URL}/api/admin/status`, { headers: { 'x-admin-key': 'guess' } })).status, 200, 'a key is ignored when none is configured; local access still works');
+});
+
 test('full game flow with 3 players', async () => {
   const [a, b, c] = [client(), client(), client()];
   const created = await a.call('room:create', { name: 'Alice', lang: 'en' });

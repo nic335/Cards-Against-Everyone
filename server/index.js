@@ -113,6 +113,49 @@ app.get('/api/dev', (req, res) => res.json({ available: DEV_OPEN || !!DEV_KEY, k
 
 // ---------- realtime game ----------
 const rooms = new RoomManager((room) => broadcast(room));
+
+// ---------- admin dashboard (/admin.html) ----------
+// Open without a key only to a browser on this computer, and never through a proxy or tunnel
+// (cloudflared, nginx...) since those also connect from localhost. Anywhere else needs ADMIN_KEY.
+const ADMIN_KEY = process.env.ADMIN_KEY || '';
+const LOOPBACK = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1']);
+function adminAllowed(req) {
+  const given = String(req.get('x-admin-key') || '');
+  if (ADMIN_KEY && given) {
+    const a = Buffer.from(given);
+    const b = Buffer.from(ADMIN_KEY);
+    return a.length === b.length && crypto.timingSafeEqual(a, b);
+  }
+  const proxied = ['x-forwarded-for', 'forwarded', 'cf-connecting-ip', 'x-real-ip'].some((h) => req.get(h));
+  return LOOPBACK.has(req.socket.remoteAddress) && !proxied;
+}
+const startedAt = Date.now();
+app.get('/api/admin/status', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required', keyConfigured: !!ADMIN_KEY });
+  const list = [...rooms.rooms.values()].map((r) => r.adminSummary()).sort((a, b) => b.lastActive - a.lastActive);
+  const humans = list.flatMap((r) => r.players.filter((p) => !p.bot));
+  const mem = process.memoryUsage();
+  res.json({
+    server: {
+      startedAt,
+      now: Date.now(),
+      node: process.version,
+      memoryMB: Math.round(mem.rss / 1048576),
+      connections: io.engine.clientsCount,
+      rooms: list.length,
+      activeGames: list.filter((r) => r.phase !== 'lobby' && r.phase !== 'gameOver').length,
+      playersOnline: humans.filter((p) => p.connected).length,
+      players: humans.length,
+      bots: list.reduce((n, r) => n + r.players.filter((p) => p.bot).length, 0),
+      screens: list.reduce((n, r) => n + r.screens, 0),
+      communityCards: cards.listCommunity({}).length,
+      devMode: DEV_OPEN || !!DEV_KEY,
+      production: process.env.NODE_ENV === 'production',
+    },
+    rooms: list,
+  });
+});
 const watchRoom = (code) => `watch:${code}`;
 
 // What a player is doing with their hand (browsing, picking, writing), shown live on the TV.

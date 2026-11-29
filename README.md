@@ -267,6 +267,13 @@ On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is pi
 | `DATA_DIR` | `./data` | Where community cards (`community.json`) are saved |
 | `NODE_ENV` | | Set to `production` to turn off the developer tools |
 | `DEV_KEY` | | Turns the developer tools back on in production for whoever opens `/?dev=<key>` |
+| `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from other devices, by entering this key |
+
+### Control panel
+
+Open **`/admin.html`** to see every game on the server, live (refreshed every 2 seconds): games in progress, players online, TV screens, connections, uptime and memory, then one card per room with its status and round, the current black card, who has played and who everyone is waiting on, each player's score and connection, the room's settings and music, the cards left in the deck, plus **Watch** and **Copy invite** buttons.
+
+It opens freely only in a browser on the computer running the server. From any other device, and through a tunnel or reverse proxy (which also connect from that computer), it asks for the `ADMIN_KEY` the server was started with; if no key is set, it stays closed to them.
 
 Games live in memory: restarting the server ends the games in progress (community cards are kept).
 

@@ -6,7 +6,7 @@ import { burst } from './confetti.js';
 import { $, esc, h, avatar, nameHue, ICONS, cardHTML, backHTML, setBlackAnswers, keyed, createSub, updateSub } from './ui.js';
 
 const params = new URLSearchParams(location.search);
-if (params.get('lang')) setLang(params.get('lang'));
+if (params.get('lang')) setLang(params.get('lang'), false); // this page only; don't change the game's language
 const LANG = getLang();
 const SPEED = { fast: 0.55, normal: 0.8, slow: 1.2 }[params.get('speed')] || 0.8;
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.round(ms * SPEED)));
