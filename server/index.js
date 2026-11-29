@@ -18,7 +18,9 @@ app.set('trust proxy', true);
 // Small bodies everywhere, except a pack being imported from a file.
 const smallJson = express.json({ limit: '10kb' });
 const packJson = express.json({ limit: '2mb' });
-app.use((req, res, next) => (req.path === '/api/custom-packs/import' ? packJson : smallJson)(req, res, next));
+// (Moving or removing many cards at once sends many ids, so those get the larger limit too.)
+const BIG_BODY = /^\/api\/custom-packs\/(import|transfer|[^/]+\/cards\/remove)$/;
+app.use((req, res, next) => (BIG_BODY.test(req.path) ? packJson : smallJson)(req, res, next));
 // With the site password on, outside visitors reach only the pages and the password check
 // until they log in (the game itself refuses their socket too, see io.use below).
 const OPEN_API = new Set(['/api/access', '/api/access/login', '/api/showcase', '/api/dev']);
@@ -154,6 +156,19 @@ app.post('/api/custom-packs/:id/cards', requireWorkshop, (req, res) => {
     const { type, text, author } = req.body || {};
     res.status(201).json(cards.addPackCard(req.params.id, { type, text, author }, viewerOf(req)));
   } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/transfer', requireWorkshop, (req, res) => {
+  try {
+    rateLimit(req);
+    const { from, to, cardIds, move } = req.body || {};
+    res.json(cards.transferCards({ from, to, cardIds, move: !!move }, viewerOf(req)));
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/:id/cards/remove', requireWorkshop, (req, res) => {
+  try { res.json(cards.removePackCards(req.params.id, req.body?.cardIds, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+app.patch('/api/custom-packs/:id/cards/:cardId', requireWorkshop, (req, res) => {
+  try { res.json(cards.editPackCard(req.params.id, req.params.cardId, req.body?.text, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
 app.delete('/api/custom-packs/:id/cards/:cardId', requireWorkshop, (req, res) => {
   try { cards.removePackCard(req.params.id, req.params.cardId, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
@@ -412,8 +427,11 @@ io.on('connection', (socket) => {
   handle('room:leave', () => { current(); leaveCurrent(); });
 
   handle('settings:update', (s) => { const { room, pid } = current(); room.updateSettings(pid, s); sendPresence(room); });
+  handle('room:public', ({ on }) => { const { room, pid } = current(); room.setPublic(pid, on); });
+  handle('rooms:public', () => ({ rooms: rooms.listPublic() }));
   handle('music:style', ({ style }) => { const { room, pid } = current(); room.setMusicStyle(pid, style); });
   handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
+  handle('deck:refresh', () => { const { room, pid } = current(); return room.refreshDecks(pid); });
   handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
   handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });
   handle('game:pick', ({ submissionId }) => { const { room, pid } = current(); room.pickWinner(pid, submissionId); });
@@ -471,6 +489,12 @@ io.on('connection', (socket) => {
     }
   });
 });
+
+// Docker stops the server with SIGTERM: save what's pending and exit at once (as PID 1, Node
+// would otherwise ignore it and Docker would kill it 10 seconds later).
+for (const signal of ['SIGTERM', 'SIGINT']) {
+  process.on(signal, () => { cards.flush(); process.exit(0); });
+}
 
 server.listen(PORT, () => {
   console.log(`Cards Against Everyone running on http://localhost:${PORT}`);

@@ -175,6 +175,15 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .lang-toggle { display: inline-flex; background: var(--panel); border-radius: 999px; padding: 4px; box-shadow: inset 0 0 0 1px var(--line); }
 .lang-toggle button { border: 0; background: transparent; padding: 6px 14px; border-radius: 999px; font-weight: 800; font-size: 13px; color: var(--muted); transition: all .25s var(--ease-out); }
 .lang-toggle button.on { background: var(--text); color: #111; }
+.open-games { display: flex; flex-direction: column; gap: 8px; margin-top: 18px; text-align: left; }
+.open-games h3 { margin: 0; }
+.og-list { display: flex; flex-direction: column; gap: 6px; }
+.og-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--line); animation: dealIn .4s var(--ease) both; }
+.og-row .avatar { width: 32px; height: 32px; font-size: 14px; flex: none; }
+.og-row b { display: block; font-weight: 800; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.og-row small { display: block; color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.og-row .grow { min-width: 0; }
+.og-empty { margin: 0; font-size: 13px; line-height: 1.4; }
 .workshop-link {
   display: flex; align-items: center; gap: 14px; padding: 14px 16px; border-radius: 16px; background: linear-gradient(135deg, #24212e, #1a1a20);
   border: 1px solid var(--line); text-decoration: none; color: inherit; transition: transform .2s var(--ease);
@@ -426,7 +435,20 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .ps-card span { flex: 1; }
 .ps-card button { border: 0; background: transparent; color: inherit; opacity: .6; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
 .ps-card button:hover { opacity: 1; }
+a.btn { text-decoration: none; }
 .ps-browse { max-height: 60dvh; overflow-y: auto; }
+/* Card manager: search, filter, select, copy/move/remove, edit */
+.ps-filter { gap: 8px; flex-wrap: wrap; }
+.ps-filter .input { min-width: 140px; padding-top: 8px; padding-bottom: 8px; }
+.ps-filter .segmented button { padding: 6px 10px; font-size: 13px; }
+.ps-bar { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 8px 10px; border-radius: 12px; background: var(--bg2); border: 1px solid var(--accent); }
+.ps-bar b { font-size: 13px; }
+.ps-card.selecting, .ps-card.editable { cursor: pointer; }
+.ps-card.editable:hover span { text-decoration: underline; text-decoration-color: rgba(127, 127, 127, .6); }
+.ps-check { flex: none; width: 18px; height: 18px; margin-top: 1px; border-radius: 5px; border: 2px solid currentColor; opacity: .5; display: grid; place-items: center; font-style: normal; font-size: 13px; }
+.ps-card.sel { box-shadow: 0 0 0 3px var(--accent); }
+.ps-card.sel .ps-check { opacity: 1; background: var(--accent); border-color: var(--accent); color: #111; }
+.ps-card.sel .ps-check::after { content: '✓'; font-weight: 900; }
 .lock .tagline b { color: var(--text); }
 .ws-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 10px; margin-top: 12px; justify-items: center; }
 .ws-list .item { display: flex; flex-direction: column; gap: 6px; animation: dealIn .45s var(--ease) both; width: 100%; align-items: center; }
@@ -440,6 +462,51 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .chip { white-space: nowrap; flex: none; border: 1px solid var(--line); background: var(--bg2); border-radius: 999px; padding: 7px 14px; font-weight: 800; font-size: 13px; color: var(--muted); transition: all .2s; }
 .chip.on { background: var(--text); color: #111; border-color: var(--text); }
 .empty { text-align: center; color: var(--muted); padding: 30px 10px; font-weight: 600; }
+
+/* ---------- lobby on a computer: two or three columns ---------- */
+/* Phone: one column (room, players, settings, packs). The settings and packs panels are
+   direct items of .lobby-cols (.lobby-settings only groups them in the markup). */
+.lobby-cols { display: flex; flex-direction: column; gap: 12px; }
+.lobby-settings { display: contents; }
+.settings-grid > .setting:first-child { border-top: 0; padding-top: 0; }
+.packs-head h3 { margin: 0; }
+.packs-panel .pack-group:first-of-type { margin-top: 6px; }
+@media (min-width: 960px) {
+  .screen.lobby { max-width: 1280px; padding-left: 24px; padding-right: 24px; }
+  /* Room and players on the left; settings, then packs, on the right. */
+  .lobby-cols { display: grid; grid-template-columns: minmax(320px, 5fr) minmax(0, 8fr); gap: 20px; align-items: start; }
+  .lobby-side { grid-row: span 2; position: sticky; top: 14px; }
+  .lobby-side .room-code-wrap { margin-top: 0; }
+  .settings-grid { display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; }
+  .settings-grid > .setting:nth-child(2) { border-top: 0; padding-top: 0; }
+  .lobby .pack-list { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); }
+  .lobby .lobby-actions { width: min(520px, 100%); margin-left: auto; margin-right: auto; }
+}
+@media (min-width: 1280px) {
+  /* Wide: three columns side by side, so nothing piles up under the settings. */
+  .screen.lobby { max-width: 1520px; }
+  .lobby-cols { grid-template-columns: minmax(300px, 4fr) minmax(0, 5fr) minmax(0, 6fr); }
+  .lobby-side { grid-row: auto; }
+  .settings-grid { grid-template-columns: 1fr; }
+  .settings-grid > .setting:nth-child(2) { border-top: 1px solid var(--line); padding-top: 12px; }
+  .lobby .pack-list { grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); }
+  /* The left column is narrow here: panel buttons go on their own line under the text. */
+  .lobby-side .stream-panel .row { flex-wrap: wrap; }
+  .lobby-side .stream-panel .row > .btn { flex: 1 0 100%; }
+  /* One screen, no page scroll: the lobby is the window's height and each column scrolls on its own.
+     Start game sits under the stream screen panel, in the left column. */
+  .screen.lobby { flex: none; height: calc(100dvh / var(--fit, 1)); min-height: 0; padding-bottom: 16px; }
+  .lobby .lobby-cols { flex: 1; min-height: 0; grid-template-rows: minmax(0, 1fr) auto; }
+  .lobby .lobby-side { grid-column: 1; grid-row: 1; position: static; min-height: 0; max-height: 100%; overflow-y: auto; scrollbar-width: thin; }
+  .lobby .settings-panel { grid-column: 2; grid-row: 1 / span 2; min-height: 0; max-height: 100%; overflow-y: auto; scrollbar-width: thin; }
+  .lobby .packs-panel { grid-column: 3; grid-row: 1 / span 2; min-height: 0; max-height: 100%; display: flex; flex-direction: column; }
+  .lobby .packs-head { flex: none; }
+  .lobby .packs-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; margin-right: -8px; padding-right: 8px; }
+  .lobby .lobby-actions { grid-column: 1; grid-row: 2; position: static; width: 100%; margin: 0; padding: 0; background: none; }
+}
+/* Big windows (or a zoomed-out browser): the lobby and home scale up to fill the window,
+   by --fit, which app.js works out from the window size (fitPage). */
+@media (min-width: 960px) { .screen.lobby, .screen.home { zoom: var(--fit, 1); } }
 
 /* ---------- desktop ---------- */
 @media (min-width: 900px) {
@@ -498,7 +565,8 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 
 /* ---------- stream screen (TV / screen share, 16:9) ---------- */
 .stream {
-  --u: min(1vw, 1.78vh); /* 1% of a 16:9 frame, whichever side is tighter */
+  --u0: min(1vw, 1.78vh); /* 1% of a 16:9 frame, whichever side is tighter */
+  --u: var(--u0);
   position: fixed; inset: 0; overflow: hidden; display: grid; gap: calc(var(--u) * 1.6);
   grid-template-columns: 1fr calc(var(--u) * 22); grid-template-rows: auto 1fr auto;
   grid-template-areas: 'head head' 'main side' 'foot foot';
@@ -535,6 +603,13 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 
 .st-main { grid-area: main; position: relative; min-height: 0; min-width: 0; display: flex; }
 .st-main > * { flex: 1; min-width: 0; min-height: 0; animation: screenIn .5s var(--ease-out); }
+/* Autoscaling: each area (.st-box) shrinks its content (.st-fit) until it fits, by scaling the
+   unit everything inside is sized with. The screen measures and sets --fs (see fitBox in app.js). */
+.st-fit { --u: calc(var(--u0) * var(--fs, 1)); }
+.st-box { display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; overflow: hidden; }
+/* Content is measured by its layout size (offsetWidth/Height), which entrance animations don't change. */
+.st-box > .st-fit { flex: none; }
+.st-box > .st-center.st-fit, .st-box > .st-over.st-fit { width: 100%; }
 .st-center { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
 .st-kicker { margin: 0; color: var(--muted); font-weight: 800; font-size: calc(var(--u) * 1.9); }
 .st-url { font-size: calc(var(--u) * 3.4); font-weight: 900; letter-spacing: -.02em; margin: calc(var(--u) * .4) 0 calc(var(--u) * 1.4); }
@@ -543,9 +618,12 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-players { justify-content: center; max-width: 80%; gap: calc(var(--u) * .9); }
 .st-players .player-chip { font-size: calc(var(--u) * 1.5); }
 
-.st-play { display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); }
-.st-play-top { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 5); }
-.st-play .st-black .card { --w: min(calc(var(--u) * 21), 34vh); }
+.st-play { display: flex; flex-direction: column; gap: calc(var(--u0) * 1.4); }
+.st-play-top-box { flex: 1; }
+.st-play-top { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 5); }
+.st-play .st-black .card { --w: calc(var(--u) * 22); }
+.st-seats-box { flex: none; max-height: 42%; align-items: flex-start; }
+.st-seats-box > .st-fit { width: 100%; }
 .st-black .card { --w: min(calc(var(--u) * 26), 44vh); }
 .st-black .card.enter { animation: blackIn .8s var(--ease-out) both; }
 .st-play-side { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); }
@@ -564,7 +642,7 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 @keyframes crownBob { 50% { transform: translateX(-50%) translateY(-12%) rotate(8deg); } }
 
 /* A seat per player with a little fan of face-down cards that reacts to what they do */
-.st-seats { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 1.2) calc(var(--u) * 1.6); padding-top: calc(var(--u) * .6); }
+.st-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 1.2) calc(var(--u) * 1.6); padding-top: calc(var(--u) * .6); }
 .seat { --hue: 50; position: relative; width: calc(var(--u) * 10.5); display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .3); animation: pop .4s var(--ease) both; transition: opacity .3s; }
 .seat-fan { position: relative; width: 100%; height: calc(var(--u) * 5.2); }
 .seat-fan i {
@@ -653,19 +731,27 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-pile { width: calc(var(--u) * 20); height: calc(var(--u) * 18); }
 .st-pile .card { --w: calc(var(--u) * 11); left: calc(var(--u) * 4.5); top: calc(var(--u) * 1); }
 
-.st-judge { display: flex; flex-direction: column; gap: calc(var(--u) * 1.6); min-height: 0; }
-.st-judge-top { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 3); }
-.st-black.small .card { --w: min(calc(var(--u) * 17), 30vh); }
-.st-judge-status { display: flex; flex-direction: column; align-items: center; max-width: 45%; }
-.st-judge-status .status { font-size: calc(var(--u) * 1.9); padding: calc(var(--u) * .7) calc(var(--u) * 1.8); }
-.st-judge-status .quip { font-size: calc(var(--u) * 1.4); }
-.st-subs { flex: 1; min-height: 0; align-content: center; grid-template-columns: repeat(auto-fit, minmax(calc(var(--u) * 14), max-content)); justify-content: center; gap: calc(var(--u) * 1.6); padding: calc(var(--u) * 1.4) 0; }
-.st-subs .sub .flip, .st-subs .sub .card { --w: min(calc(var(--u) * 13), 24vh); }
-.st-subs.multi { grid-template-columns: repeat(auto-fit, minmax(calc(var(--u) * 24), max-content)); }
-.st-subs.multi .sub .flip, .st-subs.multi .sub .card { --w: min(calc(var(--u) * 11), 21vh); }
-.st-subs .sub .who { font-size: calc(var(--u) * 1.2); }
+/* Judging: the black card and the Czar on the left, the played cards fill the rest */
+.st-judge { display: flex; gap: calc(var(--u0) * 2.4); min-height: 0; }
+.st-judge-side { flex: none; width: calc(var(--u0) * 24); }
+.st-judge-side .st-fit { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.6); }
+.st-black.small .card { --w: calc(var(--u) * 21); }
+.st-judge-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: calc(var(--u0) * 1); }
+.st-judge-status { flex: none; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.st-judge-status .status { font-size: calc(var(--u0) * 1.9); padding: calc(var(--u0) * .7) calc(var(--u0) * 1.8); }
+.st-judge-status .quip { font-size: calc(var(--u0) * 1.4); }
+/* Card size and columns are worked out from the space left (fitSubs in app.js). */
+.st-subs {
+  flex: 1; min-height: 0; overflow: hidden; align-content: center; justify-content: center; width: 100%;
+  gap: calc(var(--u0) * 1.6); padding: calc(var(--u0) * .4) 0 calc(var(--u0) * 1.6);
+}
+/* Beats the phone layouts (.submissions.multi is one column there). */
+.submissions.st-subs, .submissions.multi.st-subs { grid-template-columns: repeat(var(--cols, 4), max-content); }
+.st-subs .sub { gap: calc(var(--sw, 100px) * .05); }
+.st-subs .sub .flip, .st-subs .sub .card, .st-subs.multi .sub .flip, .st-subs.multi .sub .card { --w: var(--sw, calc(var(--u0) * 13)); }
+.st-subs .sub .who { font-size: calc(var(--u0) * 1.2); bottom: calc(var(--u0) * -1.1); padding: calc(var(--u0) * .25) calc(var(--u0) * .9); }
 
-.st-over { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 1); min-height: 0; }
+.st-over { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: calc(var(--u) * 1); }
 .st-over .podium { margin: 0; gap: calc(var(--u) * 1.2); }
 .st-over .podium .step .block { width: calc(var(--u) * 10); font-size: calc(var(--u) * 3); }
 .st-over .podium .step.p1 .block { height: calc(var(--u) * 13); }
@@ -673,15 +759,17 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-over .podium .step.p3 .block { height: calc(var(--u) * 7); }
 .st-over .podium .name { max-width: calc(var(--u) * 11); font-size: calc(var(--u) * 1.5); }
 .st-over .champion { font-size: calc(var(--u) * 3.4); }
-.st-history { max-width: 100%; }
-.st-history .card { --w: min(calc(var(--u) * 15), 26vh); }
+.st-history { max-width: 100%; overflow: hidden; flex-wrap: wrap; justify-content: center; }
+.st-history .card { --w: calc(var(--u) * 15); }
 
 .st-side {
   grid-area: side; min-height: 0; overflow: hidden; display: flex; flex-direction: column;
   background: rgba(27, 27, 33, .7); border: 1px solid var(--line); border-radius: calc(var(--u) * 1.4); padding: calc(var(--u) * 1.4);
 }
-.st-side h3 { margin: 0 0 calc(var(--u) * 1); font-size: calc(var(--u) * 1.2); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
-.st-board { display: flex; flex-direction: column; gap: calc(var(--u) * .5); overflow-y: auto; scrollbar-width: none; }
+.st-side h3 { flex: none; margin: 0 0 calc(var(--u) * 1); font-size: calc(var(--u) * 1.2); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+.st-board-box { flex: 1; align-items: flex-start; }
+.st-board-box > .st-fit { width: 100%; }
+.st-board { display: flex; flex-direction: column; gap: calc(var(--u) * .5); }
 .st-row {
   display: flex; align-items: center; gap: calc(var(--u) * .8); padding: calc(var(--u) * .5) calc(var(--u) * .7); border-radius: calc(var(--u) * .8);
   font-weight: 800; font-size: calc(var(--u) * 1.45); animation: pop .45s var(--ease) both; transition: opacity .3s;
@@ -690,7 +778,8 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-row .n { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .st-row .pts { font-size: 1.15em; min-width: 1.4em; text-align: right; }
 .st-row.off { opacity: .4; }
-.st-row.bump { animation: bump .6s var(--ease); }
+.st-row.bump { animation: stBump .7s var(--ease); }
+@keyframes stBump { 35% { transform: scale(1.05); background: var(--accent); color: #111; } }
 .st-state { display: grid; place-items: center; width: calc(var(--u) * 2); height: calc(var(--u) * 2); flex: none; color: var(--muted); }
 .st-state.czar { color: var(--accent); }
 .st-state.czar svg { width: 100%; height: 100%; }
