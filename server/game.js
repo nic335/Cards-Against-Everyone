@@ -68,8 +68,7 @@ class Room {
     this.black = null;
     this.submissions = [];
     this.focusSub = null;
-    this.focusAuto = false;
-    this.revealSeq = 0;
+    this.czarChoice = null;
     this.winner = null;
     this.gameWinnerId = null;
     this.history = [];
@@ -122,8 +121,8 @@ class Room {
     if (this.phase !== 'judging') throw new GameError('wrong_phase');
     if (by !== this.czarId) throw new GameError('not_czar');
     const s = submissionId && this.submissions.find((x) => x.id === submissionId);
-    this.focusSub = s && s.revealed ? s.id : null;
-    this.focusAuto = false;
+    // The czar's choice stays private until they pick the winner: it is not part of anyone's view.
+    this.czarChoice = s && s.revealed ? s.id : null;
   }
 
   setConnected(playerId, connected) {
@@ -321,8 +320,7 @@ class Room {
     this.round += 1;
     this.submissions = [];
     this.focusSub = null;
-    this.focusAuto = false;
-    this.revealSeq = 0;
+    this.czarChoice = null;
     this.winner = null;
     this.phase = 'playing';
     const extra = this.black.pick >= 3 ? 2 : 0;
@@ -402,10 +400,8 @@ class Room {
     if (!s) throw new GameError('not_found');
     if (!s.revealed) {
       s.revealed = true;
-      s.revealSeq = ++this.revealSeq;
-      // The card just flipped is what everyone sees on their black card until the czar taps another.
+      // The card just flipped is what everyone sees on their black card (and highlighted).
       this.focusSub = s.id;
-      this.focusAuto = true;
     }
     this.touch();
   }
@@ -511,8 +507,8 @@ class Room {
       })),
       submissionCount: this.submissions.length,
       submissions: this.phase === 'judging' || this.phase === 'roundEnd' || (this.phase === 'gameOver' && this.winner)
-        // Most recently revealed first (so it shows at the top), then the face-down ones.
-        ? [...this.submissions].sort((a, b) => (b.revealSeq || 0) - (a.revealSeq || 0)).map((s) => ({
+        // Order is fixed when judging starts (shuffled) and never changes while cards are revealed.
+        ? this.submissions.map((s) => ({
           id: s.id,
           revealed: s.revealed || this.phase !== 'judging',
           cards: s.revealed || this.phase !== 'judging' ? s.cards.map((c) => ({ text: c.text, written: !!c.written })) : null,

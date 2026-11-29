@@ -102,6 +102,87 @@ export function keyed(container, items, keyFn, create, update) {
   }
 }
 
+// ---------- sideways-scrolling rows (hand, filters, ...) on a computer ----------
+// Phones swipe these rows; a mouse can't. This adds click-and-drag, scroll-wheel and
+// edge arrow buttons so every card can be reached on a computer too.
+const HSCROLL = '.hand, .history, .filters, .lib-live-row';
+const canScroll = (el) => el.scrollWidth > el.clientWidth + 1;
+let snapTimer = null;
+// Scroll snapping fights small programmatic moves, so it is paused while dragging/wheeling.
+function pauseSnap(el) {
+  el.classList.add('hs-drag');
+  clearTimeout(snapTimer);
+  snapTimer = setTimeout(() => el.classList.remove('hs-drag'), 160);
+}
+
+addEventListener('wheel', (e) => {
+  const el = e.target.closest?.(HSCROLL);
+  if (!el || !canScroll(el) || Math.abs(e.deltaX) >= Math.abs(e.deltaY)) return;
+  const max = el.scrollWidth - el.clientWidth;
+  const dy = e.deltaY * (e.deltaMode === 1 ? 16 : 1);
+  if ((dy > 0 && el.scrollLeft >= max - 1) || (dy < 0 && el.scrollLeft <= 0)) return; // at the end: let the page scroll
+  e.preventDefault();
+  pauseSnap(el);
+  el.scrollLeft += dy;
+}, { passive: false });
+
+addEventListener('pointerdown', (e) => {
+  if (e.pointerType !== 'mouse' || e.button !== 0) return;
+  const el = e.target.closest?.(HSCROLL);
+  if (!el || !canScroll(el) || e.target.closest('.hs-btn, input, textarea, select')) return;
+  const startX = e.clientX;
+  const startLeft = el.scrollLeft;
+  let dragged = false;
+  const move = (m) => {
+    const dx = m.clientX - startX;
+    if (!dragged && Math.abs(dx) < 6) return;
+    if (!dragged) { dragged = true; el.classList.add('hs-drag'); clearTimeout(snapTimer); }
+    el.scrollLeft = startLeft - dx;
+  };
+  const up = () => {
+    removeEventListener('pointermove', move);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', up);
+    if (!dragged) return;
+    el.classList.remove('hs-drag'); // snapping resumes and settles on the nearest card
+    // A drag is not a click: swallow the click that follows the mouse release.
+    const eat = (c) => { c.stopPropagation(); c.preventDefault(); };
+    addEventListener('click', eat, { capture: true, once: true });
+    setTimeout(() => removeEventListener('click', eat, { capture: true }), 0);
+  };
+  addEventListener('pointermove', move);
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', up);
+});
+
+const CHEVRON = (d) => `<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="${d}"/></svg>`;
+// Wraps each sideways row in `root` with left/right arrow buttons (shown only with a mouse, and
+// only when there is more to see that way). Safe to call repeatedly.
+export function enhanceScrollers(root) {
+  for (const el of root.querySelectorAll(HSCROLL)) {
+    if (el.dataset.hs) continue;
+    el.dataset.hs = '1';
+    const wrap = document.createElement('div');
+    wrap.className = `hs-wrap ${el.classList.contains('filters') ? 'small' : ''}`;
+    el.replaceWith(wrap);
+    const left = h(`<button class="hs-btn l" type="button" tabindex="-1" aria-label="${esc(t('scrollLeft'))}">${CHEVRON('M15 5l-7 7 7 7')}</button>`);
+    const right = h(`<button class="hs-btn r" type="button" tabindex="-1" aria-label="${esc(t('scrollRight'))}">${CHEVRON('M9 5l7 7-7 7')}</button>`);
+    wrap.append(el, left, right);
+    const step = () => Math.max(120, el.clientWidth * 0.8);
+    left.onclick = () => el.scrollBy({ left: -step(), behavior: 'smooth' });
+    right.onclick = () => el.scrollBy({ left: step(), behavior: 'smooth' });
+    const sync = () => {
+      const max = el.scrollWidth - el.clientWidth;
+      wrap.classList.toggle('can-l', el.scrollLeft > 2);
+      wrap.classList.toggle('can-r', el.scrollLeft < max - 2);
+    };
+    el.addEventListener('scroll', sync, { passive: true });
+    new ResizeObserver(sync).observe(el);
+    new MutationObserver(sync).observe(el, { childList: true });
+    sync();
+  }
+}
+
 // ---------- submissions (face-down cards that flip) ----------
 export function createSub(sub, pick, onTap) {
   const node = h('<div class="sub"></div>');

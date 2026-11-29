@@ -96,7 +96,19 @@ app.get('/api/dev', (req, res) => res.json({ available: DEV_OPEN || !!DEV_KEY, k
 const rooms = new RoomManager((room) => broadcast(room));
 const watchRoom = (code) => `watch:${code}`;
 
+// What a player is doing with their hand (browsing, picking, writing), shown live on the TV.
+// Only the kind of activity and how many cards are picked are sent, never the cards themselves.
+const HAND_ACTIVITY = ['scroll', 'select', 'swap', 'write'];
+function relayHandActivity(room, playerId, kind, selected) {
+  const p = room.players.get(playerId);
+  if (!room.screens || room.phase !== 'playing' || !p || p.submitted || playerId === room.czarId) return;
+  if (!HAND_ACTIVITY.includes(kind)) return;
+  const n = Math.max(0, Math.min(3, Number(selected) | 0));
+  io.to(watchRoom(room.code)).emit('hand:activity', { playerId, kind, selected: n });
+}
+
 function broadcast(room) {
+  room.emitActivity ??= (pid, kind, selected) => relayHandActivity(room, pid, kind, selected);
   room.screens = io.sockets.adapter.rooms.get(watchRoom(room.code))?.size || 0;
   for (const p of room.players.values()) {
     if (p.socketId) io.to(p.socketId).emit('state', room.viewFor(p.id));
@@ -227,6 +239,16 @@ io.on('connection', (socket) => {
   handle('game:redraw', () => { const { room, pid } = current(); room.redraw(pid); });
   handle('game:force', () => { const { room, pid } = current(); room.forceJudging(pid); });
   handle('game:lobby', () => { const { room, pid } = current(); room.backToLobby(pid); });
+  // Fire-and-forget (no reply, no state broadcast); at most ~8 per second per player.
+  let lastActivity = 0;
+  socket.on('hand:activity', (a) => {
+    const now = Date.now();
+    if (now - lastActivity < 120) return;
+    lastActivity = now;
+    const room = rooms.get(socket.data.code);
+    if (room && room.players.has(socket.data.playerId)) relayHandActivity(room, socket.data.playerId, a?.kind, a?.selected);
+  });
+
   // ---------- card library (only when the host turned on card editing) ----------
   handleLib('lib:list', (room) => ({ cards: room.library.list() }));
   handleLib('lib:presence', (room, pid, p) => { room.library.setPresence(pid, p); });

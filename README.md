@@ -61,7 +61,7 @@ It runs as one small Node.js server that you host yourself: on your computer for
 - **Card Workshop**: write cards that everyone can use, like other people's cards, and pick the "Community Cards" pack in any game
 
 **Everything else**
-- 16 official English packs and an original French pack (about 3,800 cards)
+- 16 official English packs plus original French and Québécois packs (about 4,400 cards)
 - English and French interface
 - Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes). The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
 - Built for phones: big touch targets, swipeable hand, and "add to home screen" support
@@ -94,7 +94,7 @@ Each round, one player is the **Card Czar**. Everyone else gets a hand of white 
 
 ### 3. The Czar judges
 
-Once everyone has played, the Czar flips the cards over **one at a time** (they're anonymous). Each time, the answer appears on everyone's black card and moves to the top of the list. When all the cards are revealed, the Czar taps a favorite and confirms with **Pick this one**.
+Once everyone has played, the Czar flips the cards over **one at a time** (they're anonymous). Each time, the answer appears on everyone's black card. The cards stay in the same order on screen while they are revealed. When all the cards are revealed, the Czar taps a favorite and confirms with **Pick this one**.
 
 ### 4. Win the round, win the game
 
@@ -150,7 +150,13 @@ All settings are chosen by the host in the lobby and locked once the game starts
 
 Tap **Open stream screen** in the lobby (or open `/?watch=ROOMCODE`) on a TV, laptop or projector, or share that window on Discord. It shows the room code and join address, the black card, a pile of played cards, each reveal, the winner and a live scoreboard. Click **Click to start the show** once to allow sound, and press **F** for fullscreen.
 
-When a TV screen is connected, the music moves to the TV so phones stay quiet (you can change this in each phone's sound settings).
+It keeps the room watching between turns:
+- **A seat for every player** with a little fan of face-down cards that reacts live to what they do on their phone: the cards shuffle while they flick through their hand, rise and glow when they pick one, show a pencil while they write a blank card, and turn into a ✓ once they've played. Only the *activity* is shown, never the cards themselves.
+- **The Card Czar spotlight** with a crown, plus a big "Round 3 · Maya is the Card Czar" intro at the start of each round.
+- **"Waiting on Alex…"** when only one or two players are left, and an **"All cards are in!"** splash before judging.
+- **No spoilers:** as the Czar reveals cards, each answer shows on the TV, but the card the Czar is leaning towards stays secret until they pick the winner.
+
+The TV always plays the room's music style (set by the host) and shows what's playing in its header, e.g. "♪ Lounge Jazz · Bossa Antigua". When a TV screen is connected, the music moves to the TV so phones stay quiet (each phone can turn its own music back **On** in its sound settings).
 
 <p align="center">
   <img src="docs/screenshots/tv-lobby.webp" alt="TV screen in the lobby: join address and room code" width="420">
@@ -198,6 +204,7 @@ Tips: use `_` for each blank (up to 3). A black card with no blank is read as a 
 | Family Edition (kid-friendly) | EN | 68 | 347 |
 | 90s Nostalgia, 2000s Nostalgia, College, Dad, Fantasy, Food, Geek, Science, Sci-Fi, World Wide Web | EN | 5–9 each | 21–26 each |
 | Pack Français (original) | FR | 56 | 180 |
+| Pack Québécois (original, adults only: joual, poutine, hiver, Bye Bye, memes d'ici, and a lot of cochonneries) | FR | 100 | 500 |
 | Community Cards / Cartes de la communauté | EN / FR | grows as players write cards | |
 
 The official packs come from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) and can be re-imported with `npm run import-packs`.

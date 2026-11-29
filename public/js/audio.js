@@ -28,7 +28,21 @@ const listeners = new Set();
 export const settings = { music: 'auto', sfx: true, volume: 0.8, style: 'room' };
 let roomStyle = 'classic';
 export const getRoomStyle = () => roomStyle;
-export const currentStyle = () => (STYLES[settings.style] ? settings.style : STYLES[roomStyle] ? roomStyle : 'classic');
+// The TV screen always follows the room; a player may have picked their own style.
+export const currentStyle = () => (!isScreen && STYLES[settings.style] ? settings.style : STYLES[roomStyle] ? roomStyle : 'classic');
+
+export const TITLES = {
+  'local-forecast-elevator': 'Local Forecast – Elevator', 'fluffing-a-duck': 'Fluffing a Duck', 'sneaky-snitch': 'Sneaky Snitch',
+  'monkeys-spinning-monkeys': 'Monkeys Spinning Monkeys', 'lobby-time': 'Lobby Time', 'bossa-antigua': 'Bossa Antigua',
+  investigations: 'Investigations', 'easy-lemon': 'Easy Lemon', pixelland: 'Pixelland', 'itty-bitty-8-bit': 'Itty Bitty 8 Bit',
+  '8bit-dungeon-boss': '8bit Dungeon Boss', 'pixel-peeker-polka-faster': 'Pixel Peeker Polka – faster', wallpaper: 'Wallpaper',
+  carefree: 'Carefree', hackbeat: 'Hackbeat', 'sidewalk-shade': 'Sidewalk Shade', 'scheming-weasel-faster': 'Scheming Weasel (faster)',
+  '8bit-dungeon-level': '8bit Dungeon Level', electrodoodle: 'Electrodoodle', pamgaea: 'Pamgaea', ouroboros: 'Ouroboros',
+  'raving-energy': 'Raving Energy', 'life-of-riley': 'Life of Riley', 'feelin-good': 'Feelin Good', 'funky-chunk': 'Funky Chunk',
+  'beachfront-celebration': 'Beachfront Celebration',
+};
+// What is audible right now (null when silent or not started yet).
+export const nowPlaying = () => (currentTrack ? { style: currentStyle(), title: TITLES[currentTrack] || currentTrack } : null);
 export function setRoomStyle(style) {
   if (!STYLES[style] || style === roomStyle) return;
   roomStyle = style;
@@ -55,6 +69,9 @@ export function save(patch) {
 }
 // Returns a function that removes the listener.
 export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
+// Called whenever the audible track changes (for "now playing" displays).
+const trackListeners = new Set();
+export const onTrack = (fn) => { trackListeners.add(fn); return () => trackListeners.delete(fn); };
 export const isUnlocked = () => !!ctx && ctx.state === 'running';
 
 function ensureCtx() {
@@ -132,10 +149,11 @@ function refreshMusic() {
     p.stopTimer = setTimeout(() => { if (currentTrack !== name) p.el.pause(); }, FADE * 1000 + 100);
   }
   currentTrack = target;
+  trackListeners.forEach((fn) => fn());
   if (!target) return;
   const p = player(target);
   clearTimeout(p.stopTimer);
-  p.el.play().catch(() => { currentTrack = null; });
+  p.el.play().catch(() => { currentTrack = null; trackListeners.forEach((fn) => fn()); });
   p.gain.gain.cancelScheduledValues(now);
   p.gain.gain.setValueAtTime(p.gain.gain.value, now);
   p.gain.gain.linearRampToValueAtTime(SCENE_VOL[scene] ?? 0.5, now + FADE);

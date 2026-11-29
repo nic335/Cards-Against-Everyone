@@ -22,6 +22,20 @@ function schedule(room, key, ms, fn, onChange) {
   }, ms);
 }
 
+// Before a bot plays, it "browses" then "picks" cards, so the TV shows it like a real player.
+function fidget(room, bot, total) {
+  const key = `botact-${bot.id}`;
+  if (!room.emitActivity || room.timers[key]) return;
+  const still = () => room.phase === 'playing' && !bot.submitted && bot.id !== room.czarId;
+  room.timers[key] = setTimeout(() => {
+    if (still()) room.emitActivity(bot.id, 'scroll', 0);
+    room.timers[key] = setTimeout(() => {
+      delete room.timers[key];
+      if (still()) room.emitActivity(bot.id, 'select', room.black?.pick || 1);
+    }, Math.round(total * 0.4));
+  }, Math.round(total * 0.25));
+}
+
 function driveBots(room, onChange) {
   const humansOnline = [...room.players.values()].some((p) => p.connected && !p.isBot && !p.sim);
   if (!humansOnline) return;
@@ -31,7 +45,9 @@ function driveBots(room, onChange) {
   if (room.phase === 'playing') {
     for (const bot of bots) {
       if (bot.id === room.czarId || bot.submitted) continue;
-      schedule(room, `bot-${bot.id}`, delay(room), () => {
+      const ms = delay(room);
+      if (!room.timers[`bot-${bot.id}`]) fidget(room, bot, ms);
+      schedule(room, `bot-${bot.id}`, ms, () => {
         if (room.phase !== 'playing' || bot.submitted || bot.id === room.czarId) return;
         const n = room.black.pick;
         const hand = [...bot.hand].sort(() => Math.random() - 0.5).slice(0, n);
@@ -46,10 +62,10 @@ function driveBots(room, onChange) {
     const hidden = room.submissions.find((s) => !s.revealed);
     if (hidden) {
       schedule(room, `bot-${czar.id}`, delay(room, 0.5), () => room.reveal(czar.id, hidden.id), onChange);
-    } else if (!room.focusSub || room.focusAuto) {
+    } else if (!room.czarChoice) {
       schedule(room, `bot-${czar.id}`, delay(room, 0.6), () => room.setFocus(czar.id, pick(room.submissions).id), onChange);
     } else {
-      schedule(room, `bot-${czar.id}`, delay(room, 0.8), () => room.pickWinner(czar.id, room.focusSub), onChange);
+      schedule(room, `bot-${czar.id}`, delay(room, 0.8), () => room.pickWinner(czar.id, room.czarChoice), onChange);
     }
   }
 }

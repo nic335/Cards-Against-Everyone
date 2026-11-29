@@ -424,6 +424,26 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
   .submissions.multi .sub .flip, .submissions.multi .sub .card { --w: 160px; }
 }
 
+/* ---------- sideways rows on a computer: drag, wheel and edge arrows ---------- */
+.hs-wrap { position: relative; }
+.hs-btn {
+  display: none; position: absolute; top: 50%; z-index: 7; width: 42px; height: 42px; margin-top: -21px; padding: 0;
+  place-items: center; border-radius: 50%; border: 1px solid var(--line); cursor: pointer;
+  background: rgba(27, 27, 33, .94); color: var(--text); box-shadow: 0 6px 20px rgba(0, 0, 0, .55);
+  transition: transform .15s var(--ease), background .2s;
+}
+.hs-btn:hover { background: var(--text); color: #111; transform: scale(1.08); }
+.hs-btn.l { left: 6px; }
+.hs-btn.r { right: 6px; }
+.hs-wrap.small .hs-btn { width: 30px; height: 30px; margin-top: -15px; }
+.hs-wrap.small .hs-btn svg { width: 15px; height: 15px; }
+@media (hover: hover) and (pointer: fine) {
+  .hs-wrap.can-l > .hs-btn.l, .hs-wrap.can-r > .hs-btn.r { display: grid; animation: fade .2s; }
+  .hand, .history, .filters, .lib-live-row { cursor: grab; }
+}
+.hs-drag { cursor: grabbing !important; scroll-snap-type: none !important; scroll-behavior: auto !important; user-select: none; }
+.hs-drag > * { pointer-events: none; }
+
 /* ---------- small shared bits ---------- */
 .range { flex: none; width: min(46vw, 180px); accent-color: var(--accent); }
 .quip { margin-top: 6px; text-align: center; color: var(--muted); font-weight: 700; font-style: italic; font-size: 14px; animation: statusIn .5s var(--ease-out) .25s both; }
@@ -468,6 +488,14 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-logo i { position: absolute; top: 0; width: calc(var(--u) * 1.6); height: calc(var(--u) * 2.2); border-radius: calc(var(--u) * .25); border: 2px solid #fff; }
 .st-logo i:first-child { left: 0; transform: rotate(-12deg); }
 .st-logo i:last-child { left: calc(var(--u) * .9); transform: rotate(10deg); background: #111; }
+.st-music {
+  flex: none; max-width: calc(var(--u) * 26); overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: calc(var(--u) * .35) calc(var(--u) * 1); border-radius: 999px; font-weight: 800; font-size: calc(var(--u) * 1.15);
+  background: rgba(255, 210, 63, .12); color: var(--accent); box-shadow: inset 0 0 0 1px rgba(255, 210, 63, .35);
+}
+.st-music:empty { display: none; }
+.st-music.muted { background: transparent; color: var(--muted); box-shadow: inset 0 0 0 1px var(--line); }
+.st-music.pop { animation: pop .45s var(--ease); }
 .st-round { flex: 1; min-width: 0; text-align: center; color: var(--muted); font-weight: 800; font-size: calc(var(--u) * 1.5); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .st-join { display: flex; align-items: center; gap: calc(var(--u) * .9); white-space: nowrap; font-size: calc(var(--u) * 1.4); }
 .st-join small { color: var(--muted); font-weight: 700; font-size: 1em; }
@@ -483,11 +511,100 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .st-players { justify-content: center; max-width: 80%; gap: calc(var(--u) * .9); }
 .st-players .player-chip { font-size: calc(var(--u) * 1.5); }
 
-.st-play { display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 5); }
+.st-play { display: flex; flex-direction: column; gap: calc(var(--u) * 1.4); }
+.st-play-top { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; gap: calc(var(--u) * 5); }
+.st-play .st-black .card { --w: min(calc(var(--u) * 21), 34vh); }
 .st-black .card { --w: min(calc(var(--u) * 26), 44vh); }
 .st-black .card.enter { animation: blackIn .8s var(--ease-out) both; }
 .st-play-side { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 3); }
 .st-play-side .status { font-size: calc(var(--u) * 1.8); padding: calc(var(--u) * .7) calc(var(--u) * 1.8); }
+.status.wait { background: var(--accent2); color: #fff; border-color: var(--accent2); animation: statusIn .4s var(--ease-out), suspense 1.2s ease-in-out infinite; }
+
+/* The Card Czar spotlight */
+.st-czar { display: flex; align-items: center; gap: calc(var(--u) * 1); padding: calc(var(--u) * .5) calc(var(--u) * 1.6) calc(var(--u) * .5) calc(var(--u) * .5); border-radius: 999px; background: rgba(255, 210, 63, .1); box-shadow: inset 0 0 0 1.5px rgba(255, 210, 63, .45); animation: pop .5s var(--ease); }
+.st-czar:empty { display: none; }
+.st-czar small { display: block; font-size: calc(var(--u) * .95); font-weight: 900; letter-spacing: .1em; text-transform: uppercase; color: var(--accent); }
+.st-czar b { display: block; font-size: calc(var(--u) * 1.9); font-weight: 900; line-height: 1.1; }
+.st-czar-av { position: relative; display: inline-flex; }
+.st-czar-av .avatar { width: calc(var(--u) * 4); height: calc(var(--u) * 4); font-size: calc(var(--u) * 1.8); box-shadow: 0 0 0 3px var(--accent); }
+.st-czar-av .crown { position: absolute; left: 50%; top: calc(var(--u) * -1.9); transform: translateX(-50%) rotate(-8deg); animation: crownBob 2s ease-in-out infinite; }
+.st-czar-av .crown svg { width: calc(var(--u) * 2.6); height: calc(var(--u) * 2.6); }
+@keyframes crownBob { 50% { transform: translateX(-50%) translateY(-12%) rotate(8deg); } }
+
+/* A seat per player with a little fan of face-down cards that reacts to what they do */
+.st-seats { flex: none; display: flex; flex-wrap: wrap; justify-content: center; gap: calc(var(--u) * 1.2) calc(var(--u) * 1.6); padding-top: calc(var(--u) * .6); }
+.seat { --hue: 50; position: relative; width: calc(var(--u) * 10.5); display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * .3); animation: pop .4s var(--ease) both; transition: opacity .3s; }
+.seat-fan { position: relative; width: 100%; height: calc(var(--u) * 5.2); }
+.seat-fan i {
+  position: absolute; left: 50%; bottom: 0; width: calc(var(--u) * 2.9); height: calc(var(--u) * 4.1); margin-left: calc(var(--u) * -1.45);
+  border-radius: calc(var(--u) * .35); background: repeating-linear-gradient(135deg, #1d1d22 0 6px, #16161a 6px 12px); border: 1.5px solid #3a3a44;
+  transform-origin: 50% 120%; transform: rotate(calc((var(--i) - 2) * 13deg)); transition: transform .35s var(--ease), box-shadow .3s, border-color .3s;
+}
+/* Browsing: the fan spreads, cards ripple up in a wave, the seat glows in the player's color */
+.seat::before {
+  content: ''; position: absolute; left: 50%; top: calc(var(--u) * 2.6); width: calc(var(--u) * 9); height: calc(var(--u) * 6);
+  transform: translate(-50%, -50%) scale(.6); border-radius: 50%; opacity: 0; pointer-events: none;
+  background: radial-gradient(closest-side, hsl(var(--hue) 85% 62% / .55), transparent); transition: opacity .3s, transform .3s;
+}
+.seat.busy::before { opacity: 1; transform: translate(-50%, -50%) scale(1); animation: seatGlow 1s ease-in-out infinite; }
+@keyframes seatGlow { 50% { transform: translate(-50%, -50%) scale(1.15); } }
+.seat.busy .seat-fan i {
+  animation: shuffle .7s ease-in-out infinite; animation-delay: calc(var(--i) * .09s);
+  border-color: hsl(var(--hue) 85% 68%); box-shadow: 0 0 10px hsl(var(--hue) 85% 62% / .6);
+}
+@keyframes shuffle {
+  0%, 100% { transform: rotate(calc((var(--i) - 2) * 22deg)) translateY(0); }
+  40% { transform: rotate(calc((var(--i) - 2) * 26deg)) translateY(-42%); }
+}
+.seat.busy .seat-who .avatar { animation: avatarBounce .5s ease-in-out infinite; }
+@keyframes avatarBounce { 50% { transform: translateY(-25%); } }
+/* Picked cards rise out of the fan and glow (the middle ones, so it reads at a glance) */
+.seat.picked .seat-fan i { border-color: hsl(var(--hue) 85% 68% / .6); }
+.seat-fan i.up { transform: rotate(calc((var(--i) - 2) * 9deg)) translateY(-38%); border-color: var(--accent); box-shadow: 0 0 14px rgba(255, 210, 63, .55); }
+/* Changed their pick: the raised card flips back into the hand and a new one flips up */
+.seat.swap .seat-fan i.up { animation: swapCard .8s var(--ease) both; }
+@keyframes swapCard {
+  0% { transform: rotate(calc((var(--i) - 2) * 9deg)) translateY(-38%) rotateY(0); }
+  35% { transform: rotate(calc((var(--i) - 2) * 13deg)) translateY(6%) rotateY(90deg); box-shadow: none; border-color: #3a3a44; }
+  65% { transform: rotate(calc((var(--i) - 2) * 9deg)) translateY(-55%) rotateY(0); }
+  100% { transform: rotate(calc((var(--i) - 2) * 9deg)) translateY(-38%); }
+}
+.seat.swap .seat-fan i:not(.up) { animation: swapNudge .8s ease-in-out both; }
+@keyframes swapNudge { 40% { transform: rotate(calc((var(--i) - 2) * 16deg)) translateY(-10%); } }
+.seat-badge[data-k="swap"] { width: calc(var(--u) * 3); height: calc(var(--u) * 3); border-radius: 50%; background: var(--accent); color: #111; font-size: calc(var(--u) * 1.8); animation: swapBadge .8s var(--ease); }
+@keyframes swapBadge { 0% { transform: translateX(-50%) scale(0) rotate(-180deg); } 60% { transform: translateX(-50%) scale(1.25) rotate(10deg); } 100% { transform: translateX(-50%) scale(1); } }
+.seat.swap .seat-state { color: var(--accent) !important; }
+.seat.played .seat-fan i { transform: translateY(30%) scale(.7); opacity: .25; }
+.seat.czar .seat-fan i { opacity: 0; }
+.seat.off { opacity: .35; }
+.seat-badge { position: absolute; top: calc(var(--u) * .6); left: 50%; transform: translateX(-50%); display: grid; place-items: center; font-weight: 900; }
+.seat-badge:empty { display: none; }
+.seat-badge[data-k="played"] { width: calc(var(--u) * 3); height: calc(var(--u) * 3); border-radius: 50%; background: var(--good); color: #111; font-size: calc(var(--u) * 1.8); animation: pop .45s var(--ease); }
+.seat-badge[data-k="czar"] svg { width: calc(var(--u) * 4); height: calc(var(--u) * 4); animation: crownBob 2s ease-in-out infinite; }
+.seat-badge[data-k="writing"] { width: calc(var(--u) * 2.8); height: calc(var(--u) * 2.8); border-radius: 50%; background: hsl(var(--hue) 85% 68%); color: #111; animation: crownBob 1s ease-in-out infinite; }
+.seat-badge[data-k="writing"] svg { width: 55%; height: 55%; }
+.seat-who { display: flex; align-items: center; gap: calc(var(--u) * .5); max-width: 100%; font-size: calc(var(--u) * 1.25); }
+.seat-who .avatar { width: calc(var(--u) * 2.2); height: calc(var(--u) * 2.2); font-size: calc(var(--u) * 1); flex: none; }
+.seat-who b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.seat.czar .seat-who .avatar { box-shadow: 0 0 0 2px var(--accent); }
+.seat-state { font-size: calc(var(--u) * 1); font-weight: 800; color: var(--muted); white-space: nowrap; }
+.seat.busy .seat-state, .seat.picked .seat-state, .seat.writing .seat-state { color: hsl(var(--hue) 85% 72%); }
+.seat.played .seat-state { color: var(--good); }
+.seat.czar .seat-state { color: var(--accent); }
+
+/* Big moments: round intro and "all cards are in" */
+.st-splash { position: absolute; inset: 0; z-index: 15; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; background: radial-gradient(closest-side, rgba(11, 11, 13, .92), rgba(11, 11, 13, .6)); transition: opacity .35s, visibility .35s; }
+.st-splash.show { opacity: 1; visibility: visible; }
+.st-splash-inner { display: flex; flex-direction: column; align-items: center; gap: calc(var(--u) * 1.6); text-align: center; }
+.st-splash.show .st-splash-inner { animation: splashIn .7s var(--ease) both; }
+@keyframes splashIn { from { transform: scale(.6); opacity: 0; } }
+.st-splash small { font-size: calc(var(--u) * 2); font-weight: 900; letter-spacing: .14em; text-transform: uppercase; color: var(--muted); }
+.st-splash b { font-size: calc(var(--u) * 4.4); font-weight: 900; letter-spacing: -.02em; }
+.st-splash b.allin { font-size: calc(var(--u) * 6); color: var(--accent); text-shadow: 0 0 40px rgba(255, 210, 63, .45); }
+.st-czar-av.big .avatar { width: calc(var(--u) * 10); height: calc(var(--u) * 10); font-size: calc(var(--u) * 4.5); box-shadow: 0 0 0 5px var(--accent), 0 0 60px rgba(255, 210, 63, .4); }
+.st-czar-av.big .crown { top: calc(var(--u) * -4.2); }
+.st-czar-av.big .crown svg { width: calc(var(--u) * 6); height: calc(var(--u) * 6); }
+
 .st-pile { width: calc(var(--u) * 20); height: calc(var(--u) * 18); }
 .st-pile .card { --w: calc(var(--u) * 11); left: calc(var(--u) * 4.5); top: calc(var(--u) * 1); }
 

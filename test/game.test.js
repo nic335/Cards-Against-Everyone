@@ -91,14 +91,21 @@ test('full game flow with 3 players', async () => {
     assert.strictEqual((await czar.call('game:pick', { submissionId: czar.state.submissions[0].id })).error, 'reveal_all_first');
     const order = czar.state.submissions.map((s) => s.id);
     const nonCzar = all.find((s) => s !== czar);
-    for (const id of order) {
+    for (const id of [...order].reverse()) {
       assert.ok((await czar.call('game:reveal', { submissionId: id })).ok);
-      // Everyone sees the card just flipped: it becomes the focus and moves to the top of the list.
+      // Everyone sees the card just flipped (it becomes the focus), and the order never changes.
       await until(() => nonCzar.state.focusSub === id);
-      assert.strictEqual(nonCzar.state.submissions[0].id, id, 'last revealed card is listed first');
-      assert.ok(nonCzar.state.submissions[0].cards, 'its text is visible to other players');
+      assert.deepStrictEqual(nonCzar.state.submissions.map((s) => s.id), order, 'order stays the same while revealing');
+      assert.ok(nonCzar.state.submissions.find((s) => s.id === id).cards, 'its text is visible to other players');
     }
     await until(() => czar.state.submissions.every((s) => s.revealed && s.cards));
+    // The czar's choice before confirming is private: nobody else's view changes.
+    const lastRevealed = nonCzar.state.focusSub;
+    const other = order.find((id) => id !== lastRevealed);
+    assert.ok((await czar.call('game:focus', { submissionId: other })).ok);
+    await wait(150);
+    assert.strictEqual(nonCzar.state.focusSub, lastRevealed, 'czar choice is not broadcast');
+    assert.strictEqual(czar.state.focusSub, lastRevealed, 'not even echoed in the czar view');
     assert.strictEqual((await nonCzar.call('game:pick', { submissionId: czar.state.submissions[0].id })).error, 'not_czar');
     assert.ok((await czar.call('game:pick', { submissionId: czar.state.submissions[0].id })).ok);
     await until(() => ['roundEnd', 'gameOver'].includes(a.state.phase));
@@ -330,4 +337,34 @@ test('room music style: host picks it, everyone gets it, it can change mid-game'
   assert.ok((await a.call('game:start')).ok);
   assert.ok((await a.call('music:style', { style: 'vibes' })).ok, 'music can change during a game');
   await until(() => c.state.settings.musicStyle === 'vibes' && c.state.phase === 'playing');
+});
+
+test('hand activity reaches the TV only, and never from the czar', async () => {
+  const [a, b, c, tv] = [client(), client(), client(), client()];
+  const created = await a.call('room:create', { name: 'Ann', lang: 'en' });
+  await b.call('room:join', { code: created.code, name: 'Ben' });
+  await c.call('room:join', { code: created.code, name: 'Cat' });
+  assert.ok((await tv.call('room:watch', { code: created.code })).ok);
+  const seen = { tv: [], players: [] };
+  tv.on('hand:activity', (x) => seen.tv.push(x));
+  for (const s of [a, b, c]) s.on('hand:activity', (x) => seen.players.push(x));
+  assert.ok((await a.call('game:start')).ok);
+  await until(() => [a, b, c].every((s) => s.state?.phase === 'playing'));
+  const czar = [a, b, c].find((s) => s.state.czarId === s.state.me.id);
+  const player = [a, b, c].find((s) => s !== czar);
+
+  player.emit('hand:activity', { kind: 'select', selected: 9, card: 'secret' });
+  czar.emit('hand:activity', { kind: 'scroll' });
+  await until(() => seen.tv.length >= 1);
+  await wait(200);
+  assert.deepStrictEqual(seen.tv, [{ playerId: player.state.me.id, kind: 'select', selected: 3 }], 'only kind and a capped count are relayed');
+  assert.strictEqual(seen.players.length, 0, 'players never receive hand activity');
+
+  player.emit('hand:activity', { kind: 'hack' });
+  await wait(200);
+  assert.strictEqual(seen.tv.length, 1, 'unknown kinds are ignored');
+
+  player.emit('hand:activity', { kind: 'swap', selected: 1 });
+  await until(() => seen.tv.length === 2);
+  assert.deepStrictEqual(seen.tv[1], { playerId: player.state.me.id, kind: 'swap', selected: 1 }, 'changing a pick is relayed');
 });

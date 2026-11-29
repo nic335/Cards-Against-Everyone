@@ -3,7 +3,7 @@ import { burst } from './confetti.js';
 import * as audio from './audio.js';
 import {
   $, esc, h, vibrate, randomId, ICONS, avatar, nameHue, hashStr, blackHTML, cardHTML, backHTML, setBlackAnswers,
-  keyed, createSub, updateSub, toast, sheet, confirmSheet, promptSheet,
+  keyed, createSub, updateSub, toast, sheet, confirmSheet, promptSheet, enhanceScrollers,
 } from './ui.js';
 
 // ---------- seats (several independent players in one browser, for the dev simulator) ----------
@@ -31,7 +31,9 @@ const store = {
   get dev() { try { return JSON.parse(ls.get('dev')); } catch { return null; } },
 };
 
-audio.configure({ key: `${prefix}audio`, screen: !!WATCH, muted: params.get('mute') === '1' });
+// The TV screen keeps its own sound settings, so a player's choices in the same browser
+// (music off, their own style) never leak onto the TV. The TV always plays the room's music.
+audio.configure({ key: WATCH ? 'cae.tv.audio' : `${prefix}audio`, screen: !!WATCH, muted: params.get('mute') === '1' });
 
 function setUrl(mut) {
   const u = new URL(location.href);
@@ -102,6 +104,21 @@ socket.on('connect', async () => {
 });
 socket.on('disconnect', () => { const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden'); });
 socket.on('state', (s) => { prevState = state; state = s; render(); });
+// ---------- hand activity for the TV screen ----------
+// Tells the TV what this player is doing with their hand (never which cards), throttled.
+let actTimer = null;
+let actQueued = null;
+let actLast = 0;
+function handActivity(kind) {
+  if (!state?.screens || state.phase !== 'playing') return; // only matters while a TV is watching
+  // A bit of scrolling never hides a pick, swap or write that is still waiting to be sent.
+  if (!(kind === 'scroll' && actQueued && actQueued.kind !== 'scroll')) actQueued = { kind, selected: ui.selected.length };
+  else actQueued.selected = ui.selected.length;
+  const send = () => { actTimer = null; actLast = Date.now(); if (actQueued) socket.emit('hand:activity', actQueued); actQueued = null; };
+  const wait = 250 - (Date.now() - actLast);
+  if (wait <= 0) send(); else if (!actTimer) actTimer = setTimeout(send, wait);
+}
+
 // ---------- card library data (live) ----------
 const lib = { cards: null, packsKey: '', presence: [], loading: false };
 const libOn = () => !!state?.settings?.cardEditing && !!state.me;
@@ -179,6 +196,7 @@ function render() {
     window.scrollTo(0, 0);
   }
   current.update?.();
+  enhanceScrollers(current.el);
   effects();
 }
 window.addEventListener('hashchange', render);
@@ -582,6 +600,8 @@ function Game() {
   $('#leave', el).onclick = leaveGame;
   $('#scores', el).onclick = showScores;
   $('#lib', el)?.addEventListener('click', () => { location.hash = '#/library'; });
+  // Flicking through the hand shows up on the TV as this player's cards shuffling.
+  $('#hand', el).addEventListener('scroll', () => { if (!isCzar() && !me()?.submitted) handActivity('scroll'); }, { passive: true });
   bindSound(el);
   let blackKey = '';
   let centerMode = '';
@@ -663,8 +683,8 @@ function Game() {
     vibrate(10);
     audio.sfx('select');
     if (isCzar()) {
+      // The czar's choice stays on this phone; nobody else sees it until they confirm the winner.
       ui.focusSub = ui.focusSub === id ? null : id;
-      emit('game:focus', { submissionId: ui.focusSub });
     } else {
       ui.peek = (ui.peek || state.focusSub) === id ? null : id;
       ui.peekBase = state.focusSub;
@@ -724,19 +744,23 @@ function Game() {
     if (state.phase !== 'playing' || isCzar() || me().submitted) return;
     const pick = state.black.pick;
     const idx = ui.selected.indexOf(c.id);
-    if (idx >= 0) { ui.selected.splice(idx, 1); vibrate(8); audio.sfx('tap'); update(); return; }
+    if (idx >= 0) { ui.selected.splice(idx, 1); vibrate(8); audio.sfx('tap'); handActivity('select'); update(); return; }
     if (c.blank) {
+      handActivity('write');
       const text = await promptSheet(t('blankTitle'), ui.blanks[c.id] || '');
-      if (!text) return;
+      if (!text) { handActivity('select'); return; }
       ui.blanks[c.id] = text;
       const node = $(`#hand [data-key="${c.id}"]`, el);
       if (node) { $('.card-text', node).textContent = text; node.classList.add('written'); }
     }
+    // Tapping a new card while your picks are full swaps one out: the TV shows that as a change of mind.
+    const swapped = ui.selected.length > 0 && (pick === 1 || ui.selected.length >= pick);
     if (pick === 1) ui.selected = [c.id];
     else if (ui.selected.length < pick) ui.selected.push(c.id);
     else { ui.selected.pop(); ui.selected.push(c.id); }
     vibrate(12);
     audio.sfx('select');
+    handActivity(swapped ? 'swap' : 'select');
     update();
   }
 
@@ -1322,15 +1346,29 @@ function Stream() {
     </div>
     <header class="st-head">
       <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
+      <div class="st-music" id="np"></div>
       <div class="st-round" id="round"></div>
       <div class="st-join" id="join"></div>
     </header>
     <main class="st-main" id="main"></main>
     <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
     <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
+    <div class="st-splash" id="splash"></div>
   </div>`);
   const startEl = $('#start', el);
   startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
+
+  // "Now playing": the room's style, plus the song once sound is on.
+  function nowPlaying() {
+    const np = $('#np', el);
+    if (!state) { np.textContent = ''; return; }
+    const playing = audio.nowPlaying();
+    const text = `♪ ${styleName(playing?.style || audio.getRoomStyle())}${playing ? ` · ${playing.title}` : ''}`;
+    if (np.textContent !== text) { np.textContent = text; np.classList.remove('pop'); void np.offsetWidth; np.classList.add('pop'); }
+    np.classList.toggle('muted', !playing);
+  }
+  audio.onTrack(nowPlaying);
+  audio.onChange(nowPlaying);
   addEventListener('keydown', (e) => {
     if (e.key.toLowerCase() !== 'f') return;
     if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
@@ -1339,6 +1377,99 @@ function Stream() {
   let blackKey = '';
   const prevScores = new Map();
   const nameOf = (id) => state.players.find((p) => p.id === id)?.name || '?';
+
+  // ---- live hand activity from the phones ----
+  const activity = new Map(); // playerId -> { kind, selected, at }
+  let activityRound = 0;
+  socket.on('hand:activity', (a) => {
+    if (!state || state.phase !== 'playing') return;
+    activity.set(a.playerId, { ...a, at: Date.now() });
+    seats();
+  });
+  setInterval(() => { if (state?.phase === 'playing') seats(); }, 500); // lets "busy" shuffles wind down
+
+  // A seat per player: avatar, name, and a little fan of face-down cards that reacts to what they do.
+  function seats() {
+    const row = $('#seats', el);
+    if (!row || !state) return;
+    if (activityRound !== state.round) { activity.clear(); activityRound = state.round; }
+    const now = Date.now();
+    keyed(row, state.players, (p) => p.id, (p) => h(`<div class="seat">
+        <div class="seat-fan">${[0, 1, 2, 3, 4].map((i) => `<i style="--i:${i}"></i>`).join('')}</div>
+        <span class="seat-badge"></span>
+        <div class="seat-who">${avatar(p.name)}<b></b></div>
+        <small class="seat-state"></small>
+      </div>`), (node, p) => {
+      const a = activity.get(p.id);
+      let k;
+      let label;
+      if (p.id === state.czarId) { k = 'czar'; label = t('seatJudge'); }
+      else if (p.submitted) { k = 'played'; label = t('seatPlayed'); }
+      else if (!p.connected) { k = 'off'; label = t('disconnected'); }
+      else if (a?.kind === 'write' && now - a.at < 20000) { k = 'writing'; label = t('seatWriting'); }
+      else if (a?.kind === 'swap' && now - a.at < 1800) { k = 'picked swap'; label = t('seatSwapped'); }
+      else if (a?.selected > 0) { k = 'picked'; label = t('seatPicked', a.selected); }
+      else if (a && now - a.at < 2200) { k = 'busy'; label = t('seatBrowsing'); }
+      else { k = 'thinking'; label = t('seatThinking'); }
+      const busy = a?.kind === 'scroll' && now - a.at < 2000 && !['played', 'czar', 'off'].includes(k);
+      // Each new swap replays the flip, even if the last one is still on screen.
+      const swapAt = a?.kind === 'swap' ? a.at : 0;
+      if (swapAt && node.dataset.swapAt !== String(swapAt)) { node.dataset.swapAt = swapAt; node.classList.remove('swap'); void node.offsetWidth; }
+      node.className = `seat ${k} ${busy ? 'busy' : ''}`;
+      node.style.setProperty('--hue', nameHue(p.name));
+      // Raise the middle cards of the fan for each picked card (1 → centre, 2 → either side, 3 → all three).
+      const n = k === 'played' || k === 'czar' ? 0 : a?.selected || 0;
+      const up = n === 1 ? [2] : n === 2 ? [1, 3] : n >= 3 ? [1, 2, 3] : [];
+      node.querySelectorAll('.seat-fan i').forEach((card, i) => card.classList.toggle('up', up.includes(i)));
+      $('.seat-who b', node).textContent = p.name;
+      const st = $('.seat-state', node);
+      if (st.textContent !== label) st.textContent = label;
+      const badge = $('.seat-badge', node);
+      const bk = k === 'czar' ? 'czar' : k === 'played' ? 'played' : k === 'writing' ? 'writing' : k === 'picked swap' ? 'swap' : '';
+      if (badge.dataset.k !== bk || (bk === 'swap' && badge.dataset.at !== String(swapAt))) {
+        badge.dataset.k = bk;
+        badge.dataset.at = swapAt;
+        badge.innerHTML = bk === 'czar' ? ICONS.crown : bk === 'played' ? '✓' : bk === 'writing' ? ICONS.pen : bk === 'swap' ? '⇄' : '';
+      }
+    });
+  }
+
+  // The Card Czar, front and center.
+  function czarSpot() {
+    const box = $('#czar', el);
+    if (!box || !state.czarId) return;
+    const name = nameOf(state.czarId);
+    if (box.dataset.k === name) return;
+    box.dataset.k = name;
+    box.style.setProperty('--hue', nameHue(name));
+    box.innerHTML = `<span class="st-czar-av">${avatar(name)}<span class="crown">${ICONS.crown}</span></span>
+      <span><small>${esc(t('tvCzar'))}</small><b>${esc(name)}</b></span>`;
+  }
+
+  // Big moments: the round intro (who's the czar) and "all cards are in".
+  let lastPhase = '';
+  let introRound = 0;
+  let splashTimer = null;
+  function splash(html, ms) {
+    const s = $('#splash', el);
+    s.innerHTML = `<div class="st-splash-inner">${html}</div>`;
+    s.classList.remove('show'); void s.offsetWidth; s.classList.add('show');
+    clearTimeout(splashTimer);
+    splashTimer = setTimeout(() => s.classList.remove('show'), ms);
+  }
+  function moments() {
+    const ph = state.phase;
+    if (ph === 'playing' && state.round !== introRound) {
+      introRound = state.round;
+      const name = nameOf(state.czarId);
+      splash(`<small>${esc(t('roundOf', state.round))}</small>
+        <span class="st-czar-av big" style="--hue:${nameHue(name)}">${avatar(name)}<span class="crown">${ICONS.crown}</span></span>
+        <b>${esc(t('czarRound', name))}</b>`, 2600);
+    } else if (ph === 'judging' && lastPhase === 'playing') {
+      splash(`<b class="allin">${esc(t('allIn'))}</b>`, 1500);
+    }
+    lastPhase = ph;
+  }
 
   function setMain(m, html) {
     if (m === mode) return false;
@@ -1391,6 +1522,7 @@ function Stream() {
       return;
     }
     $('#join', el).innerHTML = `<small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b><span class="st-code">${esc(state.code)}</span>`;
+    nowPlaying();
     $('#round', el).textContent = state.round && state.phase !== 'lobby' ? `${t('roundOf', state.round)} · ${t('czar')}: ${nameOf(state.czarId)}` : '';
     board();
     const ph = state.phase;
@@ -1419,14 +1551,23 @@ function Stream() {
       return;
     }
 
+    moments();
     if (ph === 'playing') {
       setMain(`play:${state.round}`, `<div class="st-play">
-        <div class="st-black" id="sb"></div>
-        <div class="st-play-side"><div id="ss"></div><div class="pile st-pile" id="pile"></div></div>
+        <div class="st-play-top">
+          <div class="st-black" id="sb"></div>
+          <div class="st-play-side"><div class="st-czar" id="czar"></div><div id="ss"></div><div class="pile st-pile" id="pile"></div></div>
+        </div>
+        <div class="st-seats" id="seats"></div>
       </div>`);
       black($('#sb', el), null);
+      czarSpot();
+      seats();
       const total = state.players.filter((p) => p.id !== state.czarId && p.connected).length;
-      status(t('playersChoosing', state.submissionCount, total));
+      const waiting = state.players.filter((p) => p.pending);
+      // Once most people have played, call out who everyone is waiting on.
+      if (state.submissionCount > 0 && waiting.length && waiting.length <= 2) status(t('waitingOn', waiting.map((p) => p.name).join(' & ')), 'wait');
+      else status(t('playersChoosing', state.submissionCount, total));
       keyed($('#pile', el), Array.from({ length: state.submissionCount }, (_, i) => i), (i) => i, (i) => {
         const c = h(backHTML());
         c.style.transform = `rotate(${((i * 37) % 25) - 12}deg) translate(${((i * 29) % 41) - 20}px, ${((i * 17) % 21) - 10}px)`;
@@ -1437,9 +1578,10 @@ function Stream() {
 
     // judging, roundEnd, and the final round's reveal before the game-over screen
     setMain(`judge:${state.round}`, `<div class="st-judge">
-      <div class="st-judge-top"><div class="st-black small" id="sb"></div><div id="ss" class="st-judge-status"></div></div>
+      <div class="st-judge-top"><div class="st-black small" id="sb"></div><div class="st-judge-status"><div class="st-czar" id="czar"></div><div id="ss"></div></div></div>
       <div class="submissions st-subs ${state.black.pick > 1 ? 'multi' : ''}" id="subs"></div>
     </div>`);
+    czarSpot();
     const ready = revealReady();
     const focus = ph === 'judging' ? state.focusSub : ready ? state.winner?.submissionId : null;
     const sub = state.submissions.find((s) => s.id === focus);
