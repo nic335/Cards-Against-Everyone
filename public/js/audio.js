@@ -1,16 +1,39 @@
 // Music: Kevin MacLeod (incompetech.com), CC BY 4.0 (titles in README "Credits").
-// Each style has one track per part of the game. Files live in /audio/tracks/<name>.mp3,
-// loudness-matched, so a track shared by two styles is downloaded once.
+// Each style has two tracks per part of the game: one plays to the end, then the other.
+// Files live in /audio/tracks/<name>.mp3, loudness-matched; a track shared by two styles is downloaded once.
 // Sound effects are synthesized with Web Audio.
 export const STYLES = {
-  classic: { lobby: 'local-forecast-elevator', playing: 'fluffing-a-duck', judging: 'sneaky-snitch', gameover: 'monkeys-spinning-monkeys' },
-  lounge: { lobby: 'lobby-time', playing: 'bossa-antigua', judging: 'investigations', gameover: 'easy-lemon' },
-  arcade: { lobby: 'pixelland', playing: 'itty-bitty-8-bit', judging: '8bit-dungeon-boss', gameover: 'pixel-peeker-polka-faster' },
-  chill: { lobby: 'wallpaper', playing: 'carefree', judging: 'hackbeat', gameover: 'sidewalk-shade' },
-  silly: { lobby: 'scheming-weasel-faster', playing: '8bit-dungeon-level', judging: 'investigations', gameover: 'carefree' },
-  edm: { lobby: 'electrodoodle', playing: 'pamgaea', judging: 'ouroboros', gameover: 'raving-energy' },
-  vibes: { lobby: 'life-of-riley', playing: 'feelin-good', judging: 'funky-chunk', gameover: 'beachfront-celebration' },
+  classic: {
+    lobby: ['local-forecast-elevator', 'merry-go'], playing: ['fluffing-a-duck', 'quirky-dog'],
+    judging: ['sneaky-snitch', 'amazing-plan'], gameover: ['monkeys-spinning-monkeys', 'happy-alley'],
+  },
+  lounge: {
+    lobby: ['lobby-time', 'airport-lounge'], playing: ['bossa-antigua', 'hep-cats'],
+    judging: ['investigations', 'spy-glass'], gameover: ['easy-lemon', 'george-street-shuffle'],
+  },
+  arcade: {
+    lobby: ['pixelland', 'arcadia'], playing: ['itty-bitty-8-bit', 'bit-quest'],
+    judging: ['8bit-dungeon-boss', 'space-fighter-loop'], gameover: ['pixel-peeker-polka-faster', 'pixel-peeker-polka-slower'],
+  },
+  chill: {
+    lobby: ['wallpaper', 'fretless'], playing: ['carefree', 'rollin-at-5'],
+    judging: ['hackbeat', 'groove-grove'], gameover: ['sidewalk-shade', 'bright-wish'],
+  },
+  silly: {
+    lobby: ['scheming-weasel-faster', 'fun-in-a-bottle'], playing: ['8bit-dungeon-level', 'run-amok'],
+    judging: ['investigations', 'hidden-agenda'], gameover: ['carefree', 'spazzmatica-polka'],
+  },
+  edm: {
+    lobby: ['electrodoodle', 'club-diver'], playing: ['pamgaea', 'electro-cabello'],
+    judging: ['ouroboros', 'volatile-reaction'], gameover: ['raving-energy', 'neon-laser-horizon'],
+  },
+  vibes: {
+    lobby: ['life-of-riley', 'daily-beetle'], playing: ['feelin-good', 'upbeat-forever'],
+    judging: ['funky-chunk', 'funkorama'], gameover: ['beachfront-celebration', 'cheery-monday'],
+  },
 };
+// Which of a part's tracks is up next, per style and part (advances when a track ends).
+const turn = {};
 const SCENE_VOL = { lobby: 0.55, playing: 0.45, judging: 0.5, gameover: 0.55 };
 const FADE = 1.2;
 
@@ -40,6 +63,13 @@ export const TITLES = {
   '8bit-dungeon-level': '8bit Dungeon Level', electrodoodle: 'Electrodoodle', pamgaea: 'Pamgaea', ouroboros: 'Ouroboros',
   'raving-energy': 'Raving Energy', 'life-of-riley': 'Life of Riley', 'feelin-good': 'Feelin Good', 'funky-chunk': 'Funky Chunk',
   'beachfront-celebration': 'Beachfront Celebration',
+  'merry-go': 'Merry Go', 'quirky-dog': 'Quirky Dog', 'amazing-plan': 'Amazing Plan', 'happy-alley': 'Happy Alley',
+  'airport-lounge': 'Airport Lounge', 'hep-cats': 'Hep Cats', 'spy-glass': 'Spy Glass', 'george-street-shuffle': 'George Street Shuffle',
+  arcadia: 'Arcadia', 'bit-quest': 'Bit Quest', 'space-fighter-loop': 'Space Fighter Loop', 'pixel-peeker-polka-slower': 'Pixel Peeker Polka – slower',
+  fretless: 'Fretless', 'rollin-at-5': 'Rollin at 5', 'groove-grove': 'Groove Grove', 'bright-wish': 'Bright Wish',
+  'fun-in-a-bottle': 'Fun in a Bottle', 'run-amok': 'Run Amok', 'hidden-agenda': 'Hidden Agenda', 'spazzmatica-polka': 'Spazzmatica Polka',
+  'club-diver': 'Club Diver', 'electro-cabello': 'Electro Cabello', 'volatile-reaction': 'Volatile Reaction', 'neon-laser-horizon': 'Neon Laser Horizon',
+  'daily-beetle': 'Daily Beetle', 'upbeat-forever': 'Upbeat Forever', funkorama: 'Funkorama', 'cheery-monday': 'Cheery Monday',
 };
 // What is audible right now (null when silent or not started yet).
 export const nowPlaying = () => (currentTrack ? { style: currentStyle(), title: TITLES[currentTrack] || currentTrack } : null);
@@ -109,15 +139,29 @@ export function unlock() {
 function player(name) {
   if (players[name]) return players[name];
   const el = new Audio(`/audio/tracks/${name}.mp3`);
-  el.loop = true;
+  el.loop = false;
   el.preload = 'none';
   el.crossOrigin = 'anonymous';
+  // When a track finishes, the other track of the same part takes over (then back again).
+  el.addEventListener('ended', () => {
+    if (currentTrack !== name) return;
+    const key = `${currentStyle()}:${scene}`;
+    turn[key] = (turn[key] || 0) + 1;
+    currentTrack = null;
+    refreshMusic();
+  });
   const gain = ctx.createGain();
   gain.gain.value = 0;
   ctx.createMediaElementSource(el).connect(gain);
   gain.connect(musicBus);
   players[name] = { el, gain };
   return players[name];
+}
+
+// The track for a style and part right now (a part's tracks alternate as each one ends).
+function trackFor(style, part) {
+  const list = [].concat(STYLES[style]?.[part] || []);
+  return list.length ? list[(turn[`${style}:${part}`] || 0) % list.length] : null;
 }
 
 export function musicEnabled(screensConnected = 0) {
@@ -137,7 +181,8 @@ function refreshMusic() {
   wantMusic = !!scene && musicEnabled(lastScreens);
   if (!ctx || ctx.state !== 'running') return;
   // Players are keyed by track, so switching style crossfades to the new style's track for this scene.
-  const target = wantMusic ? STYLES[currentStyle()][scene] : null;
+  // Coming back to a part resumes its track where it was paused.
+  const target = wantMusic ? trackFor(currentStyle(), scene) : null;
   if (target === currentTrack) return;
   const now = ctx.currentTime;
   for (const [name, p] of Object.entries(players)) {

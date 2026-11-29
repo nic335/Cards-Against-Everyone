@@ -63,7 +63,7 @@ It runs as one small Node.js server that you host yourself: on your computer for
 **Everything else**
 - 16 official English packs plus original French and Québécois packs (about 4,800 cards)
 - English and French interface
-- Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes). The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
+- Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes), with two songs per part that take turns. The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
 - Built for phones: big touch targets, swipeable hand, and "add to home screen" support
 
 ---
@@ -319,13 +319,13 @@ When adding interface text, add it in both languages in `public/js/i18n.js`.
 
   | Style | Lobby | Playing | Judging | Game over |
   |---|---|---|---|---|
-  | Classic | Local Forecast – Elevator | Fluffing a Duck | Sneaky Snitch | Monkeys Spinning Monkeys |
-  | Lounge Jazz | Lobby Time | Bossa Antigua | Investigations | Easy Lemon |
-  | 8-bit Arcade | Pixelland | Itty Bitty 8 Bit | 8bit Dungeon Boss | Pixel Peeker Polka – faster |
-  | Chill | Wallpaper | Carefree | Hackbeat | Sidewalk Shade |
-  | Silly Chase | Scheming Weasel (faster) | 8bit Dungeon Level | Investigations | Carefree |
-  | EDM | Electrodoodle | Pamgaea | Ouroboros | Raving Energy |
-  | Good Vibes | Life of Riley | Feelin Good | Funky Chunk | Beachfront Celebration |
+  | Classic | Local Forecast – Elevator, Merry Go | Fluffing a Duck, Quirky Dog | Sneaky Snitch, Amazing Plan | Monkeys Spinning Monkeys, Happy Alley |
+  | Lounge Jazz | Lobby Time, Airport Lounge | Bossa Antigua, Hep Cats | Investigations, Spy Glass | Easy Lemon, George Street Shuffle |
+  | 8-bit Arcade | Pixelland, Arcadia | Itty Bitty 8 Bit, Bit Quest | 8bit Dungeon Boss, Space Fighter Loop | Pixel Peeker Polka – faster, Pixel Peeker Polka – slower |
+  | Chill | Wallpaper, Fretless | Carefree, Rollin at 5 | Hackbeat, Groove Grove | Sidewalk Shade, Bright Wish |
+  | Silly Chase | Scheming Weasel (faster), Fun in a Bottle | 8bit Dungeon Level, Run Amok | Investigations, Hidden Agenda | Carefree, Spazzmatica Polka |
+  | EDM | Electrodoodle, Club Diver | Pamgaea, Electro Cabello | Ouroboros, Volatile Reaction | Raving Energy, Neon Laser Horizon |
+  | Good Vibes | Life of Riley, Daily Beetle | Feelin Good, Upbeat Forever | Funky Chunk, Funkorama | Beachfront Celebration, Cheery Monday |
 - **Font:** [Inter](https://rsms.me/inter/).
 
 This is a non-commercial fan project and is not affiliated with or endorsed by Cards Against Humanity LLC. Because it includes CC BY-NC-SA content, it may not be used commercially.
