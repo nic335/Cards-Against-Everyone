@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cards Against Everyone · TV</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <!-- Google Cast receiver (CAF). This page is the Custom Receiver registered with CAST_APP_ID. -->
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0b0b0d; color: #f4f4f5; overflow: hidden; cursor: none; font-family: Inter, system-ui, sans-serif; }
+    iframe { position: fixed; inset: 0; width: 100%; height: 100%; border: 0; background: #0b0b0d; }
+    .idle { position: fixed; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 3vh; text-align: center; transition: opacity .5s; }
+    .idle.gone { opacity: 0; pointer-events: none; }
+    .idle h1 { margin: 0; font-size: 9vh; font-weight: 900; line-height: .95; letter-spacing: -.03em; }
+    .idle p { margin: 0; font-size: 3.2vh; font-weight: 700; color: #a1a1aa; animation: breathe 2.4s ease-in-out infinite; }
+    @keyframes breathe { 50% { opacity: .45; } }
+  </style>
+</head>
+<body>
+  <iframe id="tv" allow="autoplay; fullscreen" hidden></iframe>
+  <div class="idle" id="idle"><h1 id="logo"></h1><p id="msg"></p></div>
+  <script type="module">
+    import { t, getLang, setLang } from '/js/i18n.js';
+    import { CAST_NS } from '/js/cast.js';
+
+    const tv = document.getElementById('tv');
+    const idle = document.getElementById('idle');
+    function paintIdle() {
+      const words = t('appName').split(' ');
+      document.getElementById('logo').innerHTML = `${words.slice(0, 2).join(' ')}<br>${words.slice(2).join(' ')}`;
+      document.getElementById('msg').textContent = t('castWaiting');
+    }
+
+    let shown = '';
+    function show({ code, lang } = {}) {
+      if (lang === 'en' || lang === 'fr') setLang(lang, false);
+      code = /^[A-Z0-9]{4,8}$/i.test(code || '') ? code.toUpperCase() : '';
+      const src = code ? `/?watch=${code}&cast=1&lang=${getLang()}` : '';
+      if (src === shown) return;
+      shown = src;
+      paintIdle();
+      if (src) { tv.src = src; tv.hidden = false; idle.classList.add('gone'); } else { tv.hidden = true; tv.removeAttribute('src'); idle.classList.remove('gone'); }
+    }
+    paintIdle();
+
+    if (window.cast?.framework) {
+      const ctx = cast.framework.CastReceiverContext.getInstance();
+      ctx.addCustomMessageListener(CAST_NS, (e) => { if (e.data?.type === 'watch') show(e.data); });
+      const options = new cast.framework.CastReceiverOptions();
+      options.customNamespaces = { [CAST_NS]: cast.framework.system.MessageType.JSON };
+      options.disableIdleTimeout = true; // a card game plays no media, so keep the app open until a phone stops it
+      options.skipPlayersLoad = true;
+      ctx.start(options);
+    } else {
+      // Opened in a normal browser (testing): /cast.html?code=ABCD&lang=fr
+      const p = new URLSearchParams(location.search);
+      show({ code: p.get('code'), lang: p.get('lang') });
+    }
+  </script>
+</body>
+</html>

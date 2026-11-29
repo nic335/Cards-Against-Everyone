@@ -248,6 +248,9 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 
 /* ---------- game ---------- */
 .game { padding-bottom: 0; gap: 10px; }
+/* The hand runs the full width of the window; the top bar and the table stay at the usual width. */
+.screen.game { max-width: none; }
+.game > .game-top, .game > .stage { width: 100%; max-width: 1068px; margin-inline: auto; }
 .game-top { display: flex; align-items: center; gap: 8px; }
 .game-top .round { font-weight: 900; font-size: 15px; }
 .game-top .round small { display: block; color: var(--muted); font-size: 12px; font-weight: 700; }
@@ -463,6 +466,9 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .stream-panel small.live { color: var(--good); font-weight: 800; }
 .stream-panel small.live::before { content: '● '; animation: pulseDot 1.6s ease-in-out infinite; }
 @keyframes pulseDot { 50% { opacity: .3; } }
+.stream-panel .cast-btn { margin-top: 12px; display: flex; align-items: center; justify-content: center; gap: 8px; }
+.stream-panel .cast-btn.on { color: var(--good); border-color: var(--good); }
+.stream.cast { cursor: none; }
 
 /* ---------- stream screen (TV / screen share, 16:9) ---------- */
 .stream {
