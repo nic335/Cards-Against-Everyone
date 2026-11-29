@@ -1,4 +1,11 @@
 node_modules
 data/community.json*
 test
+docs
 .git
+.github
+.claude
+.env
+.env.*
+*.md
+docker-compose.yml

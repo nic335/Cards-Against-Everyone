@@ -1,0 +1,26 @@
+# Cards Against Everyone with Docker Compose.
+#   1. (optional) copy .env.example to .env and change the port / keys
+#   2. docker compose up -d          (rebuild after an update: docker compose up -d --build)
+#   3. open http://localhost:3000    (or the HOST_PORT you chose)
+services:
+  cards-against-everyone:
+    build: .
+    image: cards-against-everyone
+    container_name: cards-against-everyone
+    ports:
+      # <port on this computer>:<port inside the container>. Change HOST_PORT in .env, not the 3000.
+      - "${HOST_PORT:-3000}:3000"
+    environment:
+      # Opens the control panel (/admin.html). Inside Docker it always asks for this key.
+      ADMIN_KEY: ${ADMIN_KEY:-}
+      # Optional: developer tools (bots) for whoever opens /?dev=<key>. Leave empty to keep them off.
+      DEV_KEY: ${DEV_KEY:-}
+      # Optional: Google Cast receiver app id; shows "Cast to TV" in the lobby.
+      CAST_APP_ID: ${CAST_APP_ID:-}
+    volumes:
+      # Keeps community cards across restarts and updates.
+      - cae-data:/data
+    restart: unless-stopped
+
+volumes:
+  cae-data:

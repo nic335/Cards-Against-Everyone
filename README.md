@@ -271,12 +271,36 @@ Set `NODE_ENV=production` when the game is reachable from the internet, so the d
 
 ### Deploy it
 
-It's a single Node.js process (Express + Socket.IO) with no build step, so any host with WebSocket support works. The included `Dockerfile` is ready to use:
+It's a single Node.js process (Express + Socket.IO) with no build step, so any host with WebSocket support works.
+
+#### With Docker Compose (easiest)
+
+```bash
+cp .env.example .env      # optional: change the port and keys in .env
+docker compose up -d      # build and start; it restarts on its own after a reboot
+```
+
+Open `http://localhost:3000` (or your `HOST_PORT`). Everything you'd want to change lives in `.env`:
+
+| Setting in `.env` | What it does |
+|---|---|
+| `HOST_PORT` | The port players connect to (and the one to forward on your router). The game keeps using 3000 inside the container. |
+| `ADMIN_KEY` | Key for the control panel. Inside Docker the panel always asks for it, even on the same computer. |
+| `DEV_KEY` | Optional: turns the developer tools (fake players) on for whoever opens `/?dev=<key>`. |
+| `CAST_APP_ID` | Optional: shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)). |
+
+Useful commands: `docker compose logs -f` (see what's happening), `docker compose up -d --build` (after updating the code), `docker compose down` (stop). Community cards live in the `cae-data` volume, so they survive updates and restarts. The container has a health check, so `docker ps` (or Portainer, Unraid…) shows whether the game is healthy.
+
+#### With plain Docker
 
 ```bash
 docker build -t cards-against-everyone .
-docker run -p 3000:3000 -v cae-data:/data cards-against-everyone
+docker run -d --name cae --restart unless-stopped -p 3000:3000 -v cae-data:/data cards-against-everyone
 ```
+
+To use another port, change only the left number: `-p 8080:3000` makes it `http://<your-computer>:8080`. Add `-e ADMIN_KEY=…`, `-e DEV_KEY=…` or `-e CAST_APP_ID=…` to set the options above.
+
+#### On a hosting service
 
 On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is picked up automatically) and mount a persistent volume at `/data` so community cards survive restarts.
 
