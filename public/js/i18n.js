@@ -464,7 +464,12 @@ const STRINGS = {
 let lang = localStorage.getItem('cae.lang') || ((navigator.language || 'en').startsWith('fr') ? 'fr' : 'en');
 
 export const getLang = () => lang;
-export const setLang = (l) => { lang = STRINGS[l] ? l : 'en'; localStorage.setItem('cae.lang', lang); document.documentElement.lang = lang; };
+// persist=false switches the language for this page only (e.g. /slideshow.html?lang=fr).
+export const setLang = (l, persist = true) => {
+  lang = STRINGS[l] ? l : 'en';
+  if (persist) localStorage.setItem('cae.lang', lang);
+  document.documentElement.lang = lang;
+};
 export function t(key, ...args) {
   const v = STRINGS[lang][key] ?? STRINGS.en[key] ?? key;
   return typeof v === 'function' ? v(...args) : v;

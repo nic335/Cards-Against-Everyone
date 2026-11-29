@@ -56,6 +56,7 @@ class Room {
     };
     this.library = new RoomLibrary(this, GameError);
     this.lastActive = Date.now();
+    this.createdAt = Date.now();
     this.timers = {};
     this.simSpeed = 'normal';
     this.screens = 0;
@@ -483,6 +484,43 @@ class Room {
   touch() { this.lastActive = Date.now(); }
 
   destroy() { Object.values(this.timers).forEach(clearTimeout); }
+
+  // Everything about this room for the admin dashboard (never sent to players).
+  adminSummary() {
+    const nameOf = (id) => this.players.get(id)?.name || null;
+    const playing = this.phase === 'playing';
+    return {
+      code: this.code,
+      lang: this.lang,
+      phase: this.phase,
+      round: this.round,
+      createdAt: this.createdAt,
+      lastActive: this.lastActive,
+      host: nameOf(this.hostId),
+      czar: this.phase === 'lobby' ? null : nameOf(this.czarId),
+      black: this.phase === 'lobby' || !this.black ? null : { text: this.black.text, pick: this.black.pick },
+      submissions: this.submissions.length,
+      waitingFor: this.pendingPlayers().map((p) => p.name),
+      winner: this.winner?.name || null,
+      gameWinner: nameOf(this.gameWinnerId),
+      screens: this.screens,
+      settings: { ...this.settings, packs: this.settings.packs.map((id) => cards.packName(id)) },
+      decks: this.whiteDeck ? { black: this.blackDeck.size, white: this.whiteDeck.size } : null,
+      library: this.settings.cardEditing
+        ? { inLibrary: this.library.presence.size, edited: this.library.edits.size, created: this.library.custom.size, removed: this.library.removed.size }
+        : null,
+      players: this.activePlayers().map((p) => ({
+        name: p.name,
+        score: p.score,
+        connected: !!p.connected,
+        bot: !!(p.isBot || p.sim),
+        host: p.id === this.hostId,
+        czar: this.phase !== 'lobby' && p.id === this.czarId,
+        played: playing && !!p.submitted,
+        hand: p.hand?.length || 0,
+      })),
+    };
+  }
 
   // ---------- views ----------
   viewFor(playerId) {
