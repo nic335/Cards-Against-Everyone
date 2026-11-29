@@ -25,7 +25,7 @@ app.use((req, res, next) => (BIG_BODY.test(req.path) ? packJson : smallJson)(req
 // until they log in (the game itself refuses their socket too, see io.use below).
 const OPEN_API = new Set(['/api/access', '/api/access/login', '/api/showcase', '/api/dev']);
 app.use('/api', (req, res, next) => {
-  // The admin API checks for itself (LAN or ADMIN_KEY).
+  // The admin API checks for itself (LAN or the admin key).
   if (OPEN_API.has(req.baseUrl + req.path) || req.path.startsWith('/admin/')) return next();
   if (access.siteAllowed(req.headers, req.socket.remoteAddress)) return next();
   res.status(401).json({ error: 'password_required' });
@@ -67,7 +67,7 @@ app.use(express.static(PUBLIC, {
 // ---------- community cards REST API ----------
 const viewerOf = (req) => String(req.get('x-device-id') || '');
 const sendError = (res, e) => {
-  const status = { not_found: 404, forbidden: 403, rate_limited: 429, workshop_locked: 401, too_many_attempts: 429, wrong_password: 403, password_required: 401 }[e.message] || 400;
+  const status = { not_found: 404, forbidden: 403, rate_limited: 429, workshop_locked: 401, too_many_attempts: 429, wrong_password: 403, password_required: 401, wrong_setup_pass: 403, setup_closed: 409 }[e.message] || 400;
   res.status(status).json({ error: e.message });
 };
 
@@ -225,22 +225,34 @@ app.get('/api/dev', (req, res) => res.json({ available: DEV_OPEN || !!DEV_KEY, k
 const rooms = new RoomManager((room) => broadcast(room));
 
 // ---------- admin dashboard (/admin.html) ----------
-// Open without a key only to a browser on this computer, and never through a proxy or tunnel
-// (cloudflared, nginx...) since those also connect from localhost. Anywhere else needs ADMIN_KEY.
-const ADMIN_KEY = process.env.ADMIN_KEY || '';
+// Open without a key on the LAN (see server/access.js), never through a proxy or tunnel. Anywhere
+// else needs the admin key: ADMIN_KEY, or the password chosen in the panel (see access.js).
 function adminAllowed(req) {
   const given = String(req.get('x-admin-key') || '');
-  if (ADMIN_KEY && given) {
-    const a = Buffer.from(given);
-    const b = Buffer.from(ADMIN_KEY);
-    return a.length === b.length && crypto.timingSafeEqual(a, b);
-  }
+  if (given && access.adminKeyValid(given, who(req))) return true;
   return local(req);
 }
+const adminDenied = (res) => res.status(401).json({ error: 'admin_key_required', keyConfigured: access.adminKeySet(), setup: access.setupOpen() });
+// First run: /admin.html?pass=12341234 lets anyone choose the admin password, once.
+app.post('/api/admin/setup', (req, res) => {
+  try {
+    const { pass, newKey } = req.body || {};
+    access.adminSetup(pass, newKey, who(req));
+    res.json({ ok: true, saved: newKey !== undefined });
+  } catch (e) { sendError(res, e); }
+});
+// Change the panel's password from inside it.
+app.post('/api/admin/key', (req, res) => {
+  if (!adminAllowed(req)) return adminDenied(res);
+  try {
+    access.storeAdminKey((req.body || {}).newKey);
+    res.json({ ok: true });
+  } catch (e) { sendError(res, e); }
+});
 const startedAt = Date.now();
 app.get('/api/admin/status', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required', keyConfigured: !!ADMIN_KEY });
+  if (!adminAllowed(req)) return adminDenied(res);
   const list = [...rooms.rooms.values()].map((r) => r.adminSummary()).sort((a, b) => b.lastActive - a.lastActive);
   const humans = list.flatMap((r) => r.players.filter((p) => !p.bot));
   const mem = process.memoryUsage();
@@ -266,11 +278,11 @@ app.get('/api/admin/status', (req, res) => {
 });
 app.get('/api/admin/access', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required' });
+  if (!adminAllowed(req)) return adminDenied(res);
   res.json({ ...access.adminView(), you: { local: local(req), address: who(req) } });
 });
 app.post('/api/admin/access', (req, res) => {
-  if (!adminAllowed(req)) return res.status(401).json({ error: 'admin_key_required' });
+  if (!adminAllowed(req)) return adminDenied(res);
   try {
     const { passwordEnabled, password, workshopEnabled, newWorkshopCode } = req.body || {};
     res.json(access.update({ passwordEnabled, password, workshopEnabled, newWorkshopCode }));

@@ -14,7 +14,7 @@ let dataDir;
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cae-'));
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT, DATA_DIR: dataDir }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, PORT, DATA_DIR: dataDir, ADMIN_KEY: '' }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve) => server.stdout.on('data', (d) => { if (String(d).includes('running')) resolve(); }));
 });
@@ -206,7 +206,7 @@ test('admin status: open on the LAN only, shows every game', async () => {
   for (const header of [{ 'x-forwarded-for': '203.0.113.9' }, { 'cf-connecting-ip': '203.0.113.9' }]) {
     const blocked = await fetch(`${URL}/api/admin/status`, { headers: header });
     assert.strictEqual(blocked.status, 401);
-    assert.deepStrictEqual(await blocked.json(), { error: 'admin_key_required', keyConfigured: false });
+    assert.deepStrictEqual(await blocked.json(), { error: 'admin_key_required', keyConfigured: false, setup: true });
   }
   assert.strictEqual((await fetch(`${URL}/api/admin/status`, { headers: { 'x-admin-key': 'guess' } })).status, 200, 'a key is ignored when none is configured; local access still works');
 });
@@ -697,4 +697,30 @@ test('hand activity reaches the TV only, and never from the czar', async () => {
   player.emit('hand:activity', { kind: 'swap', selected: 1 });
   await until(() => seen.tv.length === 2);
   assert.deepStrictEqual(seen.tv[1], { playerId: player.state.me.id, kind: 'swap', selected: 1 }, 'changing a pick is relayed');
+});
+
+test('first-run admin setup: the setup password works once, only to choose the admin password', async () => {
+  const outside = { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.20' };
+  const setup = (body) => fetch(`${URL}/api/admin/setup`, { method: 'POST', headers: outside, body: JSON.stringify(body) });
+  const status = (key) => fetch(`${URL}/api/admin/status`, { headers: { ...outside, ...(key ? { 'x-admin-key': key } : {}) } });
+
+  assert.strictEqual((await status('12341234')).status, 401, 'the setup password is not an admin key');
+  assert.strictEqual((await setup({ pass: 'nope' })).status, 403);
+  assert.strictEqual((await setup({ pass: '12341234' })).status, 200, 'checking it changes nothing');
+  assert.strictEqual((await setup({ pass: '12341234', newKey: 'short' })).status, 400, 'needs 8+ characters');
+  assert.strictEqual((await setup({ pass: '12341234', newKey: 'my-admin-pass' })).status, 200);
+
+  assert.strictEqual((await status('my-admin-pass')).status, 200, 'the chosen password opens the panel from outside');
+  assert.strictEqual((await status('wrong-one')).status, 401);
+  const denied = await (await status()).json();
+  assert.deepStrictEqual(denied, { error: 'admin_key_required', keyConfigured: true, setup: false });
+  assert.strictEqual((await setup({ pass: '12341234', newKey: 'take-over-now' })).status, 409, 'the setup link is gone');
+
+  // Changing it from the panel.
+  const change = await fetch(`${URL}/api/admin/key`, { method: 'POST', headers: { ...outside, 'x-admin-key': 'my-admin-pass' }, body: JSON.stringify({ newKey: 'second-admin-pass' }) });
+  assert.strictEqual(change.status, 200);
+  assert.strictEqual((await status('second-admin-pass')).status, 200);
+  assert.strictEqual((await status('my-admin-pass')).status, 401);
+  assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'access.json'), 'utf8')).admin.hash.length, 64, 'saved hashed');
+  assert.ok(!fs.readFileSync(path.join(dataDir, 'access.json'), 'utf8').includes('second-admin-pass'));
 });

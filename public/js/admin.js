@@ -1,5 +1,6 @@
 // Admin control panel: every game on this server and its status, refreshed every 2 seconds.
-// Open from the LAN (see server/access.js), or anywhere else with the server's ADMIN_KEY.
+// Open from the LAN (see server/access.js), or anywhere else with the admin key (ADMIN_KEY or the
+// password chosen here). First run: /admin.html?pass=12341234 opens it once, to choose that password.
 // The Access section (site password, Workshop code) sits outside the 2-second refresh, so typing isn't lost.
 import { $, esc, avatar, toast } from './ui.js';
 
@@ -10,6 +11,13 @@ const STYLE_NAMES = { classic: 'Classic', lounge: 'Lounge Jazz', arcade: '8-bit 
 const IDLE_MS = 10 * 60 * 1000;
 
 const app = $('#app');
+// The setup password is read once and taken out of the address bar (and the history).
+const params = new URLSearchParams(location.search);
+const setupPass = params.get('pass') || '';
+if (params.has('pass')) {
+  params.delete('pass');
+  history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
+}
 const ui = { showIdle: localStorage.getItem('cae.admin.idle') === '1', lastOk: 0, data: null, key: sessionStorage.getItem(KEY_STORE) || '' };
 
 const ago = (ms) => {
@@ -26,13 +34,15 @@ const duration = (ms) => {
 };
 const blackText = (text) => esc(text).replace(/_/g, '<u>______</u>');
 
-function keyForm(configured) {
+function keyForm(configured, setup) {
   app.innerHTML = `<div class="adm"><div class="panel adm-key">
     <h3>Control panel</h3>
     <p class="muted" style="margin-top:-4px">${configured
-      ? 'Enter the admin key this server was started with.'
-      : 'Open this page on the computer running the server, or start the server with an <code>ADMIN_KEY</code> to use it from elsewhere.'}</p>
-    ${configured ? `<form class="stack" id="kf"><input class="input" id="k" type="password" autocomplete="current-password" placeholder="Admin key" required>
+      ? 'Enter the admin password.'
+      : setup
+        ? 'No admin password yet. Open this page on the computer running the server, or once with <code>/admin.html?pass=</code> and the setup password, to choose one.'
+        : 'Open this page on the computer running the server, or start the server with an <code>ADMIN_KEY</code> to use it from elsewhere.'}</p>
+    ${configured ? `<form class="stack" id="kf"><input class="input" id="k" type="password" autocomplete="current-password" placeholder="Admin password" required>
       <button class="btn primary block">Unlock</button></form>` : ''}
   </div></div>`;
   $('#kf')?.addEventListener('submit', (e) => {
@@ -40,6 +50,44 @@ function keyForm(configured) {
     ui.key = $('#k').value;
     sessionStorage.setItem(KEY_STORE, ui.key);
     refresh();
+  });
+}
+
+// First run: the setup password from the link lets this browser choose the real admin password.
+const SETUP_ERRORS = {
+  wrong_setup_pass: 'That setup password is wrong.',
+  setup_closed: 'An admin password is already set.',
+  too_many_attempts: 'Too many tries. Wait 15 minutes.',
+  invalid_admin_key: 'Use 8 to 128 characters.',
+};
+const setupCall = (body) => fetch('/api/admin/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
+  .then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) }))
+  .catch(() => ({ ok: false, error: 'network' }));
+async function setupForm() {
+  const check = await setupCall({ pass: setupPass });
+  if (!check.ok) {
+    toast(SETUP_ERRORS[check.error] || 'Could not open the setup', 'err');
+    return refresh(false);
+  }
+  app.innerHTML = `<div class="adm"><div class="panel adm-key">
+    <h3>Choose the admin password</h3>
+    <p class="muted" style="margin-top:-4px">The setup link works only this once. From now on, this password opens the control panel from outside your LAN.</p>
+    <form class="stack" id="sf">
+      <input class="input" id="nk" type="password" autocomplete="new-password" minlength="8" maxlength="128" placeholder="New admin password (8+ characters)" required>
+      <input class="input" id="nk2" type="password" autocomplete="new-password" placeholder="Type it again" required>
+      <button class="btn primary block">Save and open</button>
+    </form>
+  </div></div>`;
+  $('#sf').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const key = $('#nk').value;
+    if (key !== $('#nk2').value) return toast('The two passwords differ.', 'err');
+    const res = await setupCall({ pass: setupPass, newKey: key });
+    if (!res.ok) return toast(SETUP_ERRORS[res.error] || 'Could not save', 'err');
+    ui.key = key;
+    sessionStorage.setItem(KEY_STORE, key);
+    toast('Admin password saved');
+    refresh(false);
   });
 }
 
@@ -172,7 +220,25 @@ function renderAccess(a) {
           <button class="btn small" id="wsCopy">Copy</button><button class="btn small" id="wsNew">New code</button></div>
         <small class="muted">A new code stops the old one from working.</small>
       </div>
+      <div class="adm-box">
+        <div class="setting"><div class="s-label"><b>Admin password</b><small>Opens this control panel from outside your LAN.</small></div></div>
+        ${a.admin.fromEnv ? '<small class="muted">Set by <code>ADMIN_KEY</code> when the server starts; change it there.</small>'
+          : `<form class="row" id="akForm"><input class="input grow" id="ak" type="password" autocomplete="new-password" minlength="8" maxlength="128"
+          placeholder="${a.admin.set ? 'New admin password' : 'Choose an admin password'}" required><button class="btn small">${a.admin.set ? 'Change' : 'Set'}</button></form>
+          <small class="muted">${a.admin.set ? 'A password is set.' : 'None yet: only the LAN (or the one-time setup link) can open this panel.'}</small>`}
+      </div>
     </div>`;
+  $('#akForm', el)?.addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const key = $('#ak', el).value;
+    const res = await fetch('/api/admin/key', { method: 'POST', headers: headers(), body: JSON.stringify({ newKey: key }) }).catch(() => null);
+    const body = res ? await res.json().catch(() => ({})) : {};
+    if (!res?.ok) return toast(SETUP_ERRORS[body.error] || 'Could not save', 'err');
+    ui.key = key;
+    sessionStorage.setItem(KEY_STORE, key);
+    toast('Admin password saved');
+    loadAccess();
+  });
   $('#pwOn', el).onchange = (e) => saveAccess({ passwordEnabled: e.target.checked }, e.target.checked ? 'Password on' : 'Password off');
   $('#pwForm', el).onsubmit = (e) => { e.preventDefault(); saveAccess({ password: $('#pw', el).value }, 'Password saved'); };
   $('#wsOn', el).onchange = (e) => saveAccess({ workshopEnabled: e.target.checked }, e.target.checked ? 'Workshop code on' : 'Workshop open to everyone');
@@ -180,14 +246,15 @@ function renderAccess(a) {
   $('#wsCopy', el).onclick = async () => { try { await navigator.clipboard.writeText(a.workshop.code); toast('Code copied'); } catch { toast(a.workshop.code); } };
 }
 
-async function refresh() {
+async function refresh(allowSetup = true) {
   try {
     const res = await fetch('/api/admin/status', { headers: ui.key ? { 'x-admin-key': ui.key } : {}, cache: 'no-store' });
     if (res.status === 401) {
       const body = await res.json().catch(() => ({}));
       if (ui.key) { sessionStorage.removeItem(KEY_STORE); ui.key = ''; toast('Wrong admin key', 'err'); }
       ui.data = null;
-      keyForm(body.keyConfigured);
+      if (allowSetup && setupPass && body.setup) return setupForm();
+      keyForm(body.keyConfigured, body.setup);
       return;
     }
     ui.data = await res.json();

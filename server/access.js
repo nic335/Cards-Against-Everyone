@@ -30,6 +30,7 @@ settings = {
   secret: typeof settings.secret === 'string' && settings.secret.length >= 32 ? settings.secret : crypto.randomBytes(32).toString('hex'),
   password: { enabled: false, salt: '', hash: '', version: 1, ...settings.password },
   workshop: { enabled: true, code: '', ...settings.workshop },
+  admin: { salt: '', hash: '', ...settings.admin },
 };
 if (!/^[A-Z]{4}$/.test(settings.workshop.code)) settings.workshop.code = newCode();
 function save() {
@@ -108,10 +109,47 @@ function workshopAllowed(headers, remoteAddress, given, who) {
   return guard('workshop', who, () => String(given).trim().toUpperCase() === settings.workshop.code);
 }
 
+// ---------- control panel password ----------
+// ADMIN_KEY (environment) wins. Without it, the owner picks a password in /admin.html, saved hashed in
+// access.json. Until either exists, /admin.html?pass=12341234 opens the panel once, only to choose it.
+const ENV_ADMIN_KEY = process.env.ADMIN_KEY || '';
+const SETUP_PASS = '12341234';
+const adminFromEnv = () => !!ENV_ADMIN_KEY;
+const adminKeySet = () => adminFromEnv() || !!settings.admin.hash;
+const setupOpen = () => !adminKeySet();
+let lastGoodKey = ''; // scrypt is slow and the panel polls every 2 s, so remember the last key that matched
+function adminKeyValid(given, who) {
+  if (!given) return false;
+  if (ENV_ADMIN_KEY) return safeEqual(given, ENV_ADMIN_KEY);
+  if (!settings.admin.hash) return false;
+  if (lastGoodKey && safeEqual(given, lastGoodKey)) return true;
+  try {
+    const ok = guard('admin', who, () => safeEqual(hashPassword(String(given), settings.admin.salt), settings.admin.hash));
+    if (ok) lastGoodKey = String(given);
+    return ok;
+  } catch { return false; } // too many wrong guesses
+}
+function storeAdminKey(key) {
+  if (adminFromEnv()) throw new Error('admin_key_from_env');
+  if (typeof key !== 'string' || key.length < 8 || key.length > MAX_PASSWORD) throw new Error('invalid_admin_key');
+  const salt = crypto.randomBytes(16).toString('hex');
+  settings.admin = { salt, hash: hashPassword(key, salt) };
+  lastGoodKey = key;
+  save();
+}
+// The one-time setup: checks the setup password (rate limited) and, with newKey, saves the real one.
+function adminSetup(pass, newKey, who) {
+  if (!setupOpen()) throw new Error('setup_closed');
+  const ok = guard('setup', who, () => typeof pass === 'string' && safeEqual(pass, SETUP_PASS));
+  if (!ok) throw new Error('wrong_setup_pass');
+  if (newKey !== undefined) storeAdminKey(newKey);
+}
+
 // ---------- settings (from /admin.html) ----------
 function adminView() {
   return {
     trustLan: TRUST_LAN,
+    admin: { set: adminKeySet(), fromEnv: adminFromEnv() },
     password: { enabled: passwordOn(), set: !!settings.password.hash },
     workshop: { enabled: settings.workshop.enabled, code: settings.workshop.code },
   };
@@ -135,4 +173,5 @@ function update({ passwordEnabled, password, workshopEnabled, newWorkshopCode } 
 module.exports = {
   isLocal, clientAddress, siteAllowed, passwordOn, login, screenToken, screenTokenValid,
   workshopOn, workshopAllowed, adminView, update, workshopCode: () => settings.workshop.code,
+  adminKeySet, adminKeyValid, setupOpen, adminSetup, storeAdminKey,
 };

@@ -328,7 +328,7 @@ Open `http://localhost:3000` (or your `HOST_PORT`). Everything you'd want to cha
 | Setting in `.env` | What it does |
 |---|---|
 | `HOST_PORT` | The port players connect to (and the one to forward on your router). The game keeps using 3000 inside the container. |
-| `ADMIN_KEY` | Key for the control panel from outside your LAN. On the LAN it opens without one. |
+| `ADMIN_KEY` | Key for the control panel from outside your LAN. On the LAN it opens without one. Leave it empty to choose a password in the panel instead (first time: `/admin.html?pass=12341234`). |
 | `DEV_KEY` | Optional: turns the developer tools (fake players) on for whoever opens `/?dev=<key>`. |
 | `CAST_APP_ID` | Optional: shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)). |
 | `TRUST_LAN` | Optional: `off` treats the LAN as outside too. Set it if you forward a port on your router instead of using a tunnel ([why](#access-from-outside-your-network)). |
@@ -354,7 +354,7 @@ On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is pi
 | `DATA_DIR` | `./data` | Where community cards (`community.json`), custom packs (`custom-packs.json`) and access settings (`access.json`) are saved |
 | `NODE_ENV` | | Set to `production` to turn off the developer tools |
 | `DEV_KEY` | | Turns the developer tools back on in production for whoever opens `/?dev=<key>` |
-| `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from outside your LAN, by entering this key |
+| `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from outside your LAN, by entering this key. Without it, choose a password in the panel (first time: `/admin.html?pass=12341234`) |
 | `CAST_APP_ID` | | Google Cast receiver application id; shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)) |
 | `TRUST_LAN` | | Set to `off` to treat the LAN as outside too ([access](#access-from-outside-your-network)) |
 
@@ -364,7 +364,9 @@ Open **`/admin.html`** to see every game on the server, live (refreshed every 2 
 
 It also holds the **Access** settings: the site password and the Card Workshop code ([details](#access-from-outside-your-network)).
 
-It opens freely on your LAN. From outside (including through a tunnel or reverse proxy), it asks for the `ADMIN_KEY` the server was started with; if no key is set, it stays closed to them.
+It opens freely on your LAN. From outside (including through a tunnel or reverse proxy), it asks for the admin password: the `ADMIN_KEY` the server was started with, or else the one chosen in the panel (**Access → Admin password**, saved hashed in `access.json`).
+
+**First run from outside:** while no admin password exists at all, open **`/admin.html?pass=12341234`** once and choose one. That setup link only lets you pick the password, and stops working as soon as one is saved (or when `ADMIN_KEY` is set). Do it right after putting the server online, since anyone who knows the link could claim the panel first.
 
 Games live in memory: restarting the server ends the games in progress (community cards, custom packs and access settings are kept). When the server is stopped (`docker stop`, Ctrl+C), it saves anything pending and exits right away.
 

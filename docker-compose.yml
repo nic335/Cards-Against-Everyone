@@ -12,6 +12,7 @@ services:
       - "${HOST_PORT:-3000}:3000"
     environment:
       # Opens the control panel (/admin.html) from outside the LAN (the LAN needs no key).
+      # Empty: choose a password in the panel instead (first time: /admin.html?pass=12341234).
       ADMIN_KEY: ${ADMIN_KEY:-}
       # Optional: developer tools (bots) for whoever opens /?dev=<key>. Leave empty to keep them off.
       DEV_KEY: ${DEV_KEY:-}
