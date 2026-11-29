@@ -1,6 +1,7 @@
 import { t, tErr, getLang, setLang } from './i18n.js';
 import { burst } from './confetti.js';
 import * as audio from './audio.js';
+import { initCast, castRoom, castStatus, castDevice, onCastChange, toggleCast } from './cast.js';
 import {
   $, esc, h, vibrate, randomId, ICONS, avatar, nameHue, hashStr, blackHTML, cardHTML, backHTML, setBlackAnswers,
   keyed, createSub, updateSub, toast, sheet, confirmSheet, promptSheet, enhanceScrollers,
@@ -10,6 +11,8 @@ import {
 const params = new URLSearchParams(location.search);
 const SEAT = params.get('seat');
 const WATCH = params.get('watch')?.toUpperCase() || null;
+const CAST = !!WATCH && params.get('cast') === '1'; // running on a Chromecast (inside /cast.html)
+if (WATCH && ['en', 'fr'].includes(params.get('lang'))) setLang(params.get('lang'), false);
 const prefix = SEAT ? `cae.s${SEAT}.` : 'cae.';
 const ls = {
   get: (k) => localStorage.getItem(prefix + k),
@@ -198,7 +201,9 @@ function render() {
   current.update?.();
   enhanceScrollers(current.el);
   effects();
+  if (!WATCH) castRoom(state?.me ? state.code : null, getLang());
 }
+if (!WATCH) initCast();
 window.addEventListener('hashchange', render);
 
 const STYLE_KEYS = Object.keys(audio.STYLES);
@@ -477,6 +482,7 @@ function Lobby() {
           <div class="grow"><b>${esc(t('streamScreen'))}</b><small class="muted" id="screens">${esc(t('streamScreenDesc'))}</small></div>
           <button class="btn small" id="stream">${esc(t('openStream'))}</button>
         </div>
+        <button class="btn small block cast-btn hidden" id="cast"></button>
       </div>
       <div class="panel" id="settings"></div>
     </div>
@@ -484,6 +490,18 @@ function Lobby() {
   </div>`);
   bindSound(el);
   $('#stream', el).onclick = openStream;
+  const castBtn = $('#cast', el);
+  castBtn.onclick = toggleCast;
+  function syncCast() {
+    const st = castStatus();
+    castBtn.classList.toggle('hidden', st === 'unavailable');
+    castBtn.classList.toggle('on', st === 'connected');
+    castBtn.disabled = st === 'connecting';
+    const label = st === 'connected' ? t('castStop', castDevice()) : st === 'connecting' ? t('castConnecting') : t('castToTv');
+    castBtn.innerHTML = `${ICONS.cast.replace('<svg', '<svg width="16" height="16"')} ${esc(label)}`;
+  }
+  syncCast();
+  const offCast = onCastChange(syncCast);
   $('#leave', el).onclick = leaveGame;
   $('#share', el).onclick = share;
   $('#add', el).onclick = () => { location.hash = '#/workshop'; };
@@ -572,7 +590,7 @@ function Lobby() {
       if (st) st.onclick = () => act('game:start');
     }
   }
-  return { el, update };
+  return { el, update, destroy: offCast };
 }
 
 // ---------- Game ----------
@@ -1357,6 +1375,8 @@ function Stream() {
   </div>`);
   const startEl = $('#start', el);
   startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
+  // A Chromecast has no way to click, and is allowed to play sound without one.
+  if (CAST) { startEl.remove(); el.classList.add('cast'); audio.unlock(); }
 
   // "Now playing": the room's style, plus the song once sound is on.
   function nowPlaying() {

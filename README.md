@@ -167,6 +167,18 @@ The TV always plays the room's music style (set by the host) and shows what's pl
   <img src="docs/screenshots/tv-gameover.webp" alt="TV screen: final podium" width="420">
 </p>
 
+### Cast it to a Chromecast
+
+When the server has a `CAST_APP_ID` (see below), the lobby's stream panel shows a **Cast to TV** button in Chrome on Android (and desktop Chrome). Tap it, pick the Chromecast, and the TV shows the stream screen with sound while your phone stays your own hand of cards. Lock your phone, leave or rejoin, and the TV keeps going. Tap **Stop casting** to close it. iPhones can't start a cast from the browser, but anyone with an Android phone or a laptop can.
+
+One-time setup:
+1. Sign in to the [Google Cast SDK Developer Console](https://cast.google.com/publish) (one-time US$5 registration).
+2. **Add new application → Custom Receiver**, with the receiver URL `https://<your-domain>/cast.html`. It must be HTTPS, which a Cloudflare tunnel already gives you.
+3. Copy the 8-character **Application ID** and start the server with `CAST_APP_ID=<that id>`.
+4. Until you publish the app in the console, Chromecasts only run it if they are registered there as test devices: **Add new device** with the serial number printed on the device (or in the Google Home app), then restart the Chromecast.
+
+To check the receiver without a Chromecast, open `/cast.html?code=ABCD` in a browser.
+
 ### Slideshow: a wallpaper for the TV
 
 Open **`/slideshow.html`** on a TV between games (or at a party) and it plays fake games on a loop with real cards: round intros, players browsing and changing their picks, the czar revealing answers, drumroll, winner and confetti, a podium every 4 rounds, then a "Join on your phone" title card. It plays the music too, changing style for each new game. No room or players needed. Click once to start the sound, press **F** for fullscreen.
@@ -268,6 +280,7 @@ On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is pi
 | `NODE_ENV` | | Set to `production` to turn off the developer tools |
 | `DEV_KEY` | | Turns the developer tools back on in production for whoever opens `/?dev=<key>` |
 | `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from other devices, by entering this key |
+| `CAST_APP_ID` | | Google Cast receiver application id; shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)) |
 
 ### Control panel
 

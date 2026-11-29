@@ -21,17 +21,21 @@ app.use(express.json({ limit: '10kb' }));
 // where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
 // has to download the new code instead of quietly running the old one.
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti'];
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast'];
 function buildVersion() {
   const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css'];
   const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
   return crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10);
 }
+// Google Cast: the Custom Receiver app id (registered to point at /cast.html) turns on "Cast to TV".
+const CAST_APP_ID = /^[A-F0-9]{8}$/i.test(process.env.CAST_APP_ID || '') ? process.env.CAST_APP_ID.toUpperCase() : '';
+if (process.env.CAST_APP_ID && !CAST_APP_ID) console.warn('CAST_APP_ID ignored: expected an 8-character id like 1A2B3C4D');
 function appPage(req, res) {
   const v = buildVersion();
   const importMap = JSON.stringify({ imports: Object.fromEntries(MODULES.map((m) => [`/js/${m}.js`, `/js/${m}.js?v=${v}`])) });
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')
     .replace('/css/style.css', `/css/style.css?v=${v}`)
+    .replace('</title>', CAST_APP_ID ? `</title>\n  <meta name="cast-app-id" content="${CAST_APP_ID}">` : '</title>')
     .replace('<script type="module" src="/js/app.js">', `<script type="importmap">${importMap}</script>\n  <script type="module" src="/js/app.js?v=${v}">`);
   res.set('Cache-Control', 'no-cache').type('html').send(html);
 }
