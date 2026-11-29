@@ -1,70 +1,165 @@
 // Slideshow ("attract mode") for a TV: fake players play quick rounds with real cards, with music.
-// Options: ?lang=fr|en  ?packs=id,id  ?style=<music style>|shuffle  ?speed=fast|normal|slow  ?mute=1
+// Opens on a setup screen; "Start the show" runs it. A TV link (?go=1&lang=…&packs=…&style=…&speed=…
+// &rounds=…&mute=1) skips the setup and starts straight away (one click to allow sound).
 import { t, getLang, setLang } from './i18n.js';
 import * as audio from './audio.js';
 import { burst } from './confetti.js';
-import { $, esc, h, avatar, nameHue, ICONS, cardHTML, backHTML, setBlackAnswers, keyed, createSub, updateSub } from './ui.js';
+import { $, esc, h, avatar, nameHue, ICONS, cardHTML, backHTML, setBlackAnswers, keyed, createSub, updateSub, toast } from './ui.js';
 
 const params = new URLSearchParams(location.search);
-if (params.get('lang')) setLang(params.get('lang'), false); // this page only; don't change the game's language
-const LANG = getLang();
-const SPEED = { fast: 0.55, normal: 0.8, slow: 1.2 }[params.get('speed')] || 0.8;
+const SETUP_KEY = 'cae.slideshow.setup';
+const SPEEDS = { fast: 0.55, normal: 0.8, slow: 1.2 };
+const saved = (() => { try { return JSON.parse(localStorage.getItem(SETUP_KEY)) || {}; } catch { return {}; } })();
+// Settings: the link's options win, then this browser's last setup, then defaults.
+const cfg = {
+  lang: ['en', 'fr'].includes(params.get('lang')) ? params.get('lang') : saved.lang || getLang(),
+  packs: params.get('packs') ? params.get('packs').split(',').filter(Boolean) : saved.packs || null,
+  style: params.get('style') || saved.style || 'shuffle',
+  speed: SPEEDS[params.get('speed')] ? params.get('speed') : saved.speed || 'normal',
+  rounds: Math.min(10, Math.max(2, Number(params.get('rounds') || saved.rounds || 4))),
+  mute: params.has('mute') ? params.get('mute') === '1' : !!saved.mute,
+};
+setLang(cfg.lang, false); // this page only; never changes the game's language
+
+let SPEED = SPEEDS[cfg.speed];
 const sleep = (ms) => new Promise((r) => setTimeout(r, Math.round(ms * SPEED)));
 const rand = (n) => Math.floor(Math.random() * n);
 const pickOne = (arr) => arr[rand(arr.length)];
 const shuffle = (arr) => { const a = [...arr]; for (let i = a.length - 1; i > 0; i--) { const j = rand(i + 1); [a[i], a[j]] = [a[j], a[i]]; } return a; };
 
 const STYLE_KEYS = Object.keys(audio.STYLES);
-const styleParam = params.get('style');
 let styleIdx = rand(STYLE_KEYS.length);
-const nextStyle = () => (audio.STYLES[styleParam] ? styleParam : STYLE_KEYS[styleIdx++ % STYLE_KEYS.length]);
+const nextStyle = () => (audio.STYLES[cfg.style] ? cfg.style : STYLE_KEYS[styleIdx++ % STYLE_KEYS.length]);
 const styleName = (k) => t(`style_${k}`);
+const NAMES = {
+  fr: ['Maxime', 'Catherine', 'Ti-Guy', 'Julie', 'Mononc\' Serge', 'Sophie', 'Gab', 'Marie-Ève', 'Jacynthe', 'Steve'],
+  en: ['Maya', 'Sam', 'Jordan', 'Alex', 'Riley', 'Chris', 'Taylor', 'Morgan', 'Jamie', 'Casey'],
+};
+const DEFAULT_PACKS = { fr: ['fr-base', 'fr-quebec'], en: ['en-base'] };
 
-const NAMES = LANG === 'fr'
-  ? ['Maxime', 'Catherine', 'Ti-Guy', 'Julie', 'Mononc\' Serge', 'Sophie', 'Gab', 'Marie-Ève', 'Jacynthe', 'Steve']
-  : ['Maya', 'Sam', 'Jordan', 'Alex', 'Riley', 'Chris', 'Taylor', 'Morgan', 'Jamie', 'Casey'];
-const ROUNDS_PER_GAME = 4;
-
-audio.configure({ key: 'cae.slideshow.audio', screen: true, muted: params.get('mute') === '1' });
-
-// ---------- page ----------
-const words = t('appName').split(' ');
-const el = h(`<div class="stream slideshow">
-  <div class="stream-start" id="start">
-    <div class="stream-start-inner">
-      <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
-      <button class="btn accent">${esc(t('startShow'))}</button>
-      <p class="muted">${esc(t('startShowDesc'))}</p>
-    </div>
-  </div>
-  <header class="st-head">
-    <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
-    <div class="st-music" id="np"></div>
-    <div class="st-round" id="round"></div>
-    <div class="st-join"><small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b></div>
-  </header>
-  <main class="st-main" id="main"></main>
-  <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
-  <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
-  <div class="st-splash" id="splash"></div>
-</div>`);
-$('#app').appendChild(el);
-const startEl = $('#start', el);
-startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
 addEventListener('keydown', (e) => {
-  if (e.key.toLowerCase() !== 'f') return;
+  if (e.key.toLowerCase() !== 'f' || e.target.closest?.('input, textarea')) return;
   if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen?.();
 });
 
+// ---------- setup screen ----------
+function tvLink() {
+  const q = new URLSearchParams({ go: '1', lang: cfg.lang, packs: cfg.packs.join(','), style: cfg.style, speed: cfg.speed, rounds: cfg.rounds });
+  if (cfg.mute) q.set('mute', '1');
+  return `${location.origin}${location.pathname}?${q}`;
+}
+
+async function setup() {
+  let packs = [];
+  try { packs = await (await fetch('/api/packs')).json(); } catch { /* shown as "no packs" below */ }
+  const draw = () => {
+    setLang(cfg.lang, false);
+    document.title = `${t('ssTitle')} · ${t('appName')}`;
+    const mine = packs.filter((p) => p.lang === cfg.lang && (p.white > 0 || p.black > 0));
+    if (!cfg.packs || !cfg.packs.some((id) => mine.some((p) => p.id === id))) cfg.packs = DEFAULT_PACKS[cfg.lang].filter((id) => mine.some((p) => p.id === id));
+    const seg = (name, opts, cur) => `<div class="segmented" data-seg="${name}">${opts.map(([v, label]) => `<button type="button" data-v="${v}" class="${v === String(cur) ? 'on' : ''}">${esc(label)}</button>`).join('')}</div>`;
+    $('#app').innerHTML = `<div class="screen ss-setup">
+      <div class="ss-head">
+        <h1 class="logo">${esc(t('ssTitle'))}</h1>
+        <p class="muted">${esc(t('ssDesc'))}</p>
+      </div>
+      <div class="panel stack">
+        <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('ssLanguage'))}</b></div>
+          ${seg('lang', [['en', 'English'], ['fr', 'Français']], cfg.lang)}</div>
+        <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b><small>${esc(t('ssPacksDesc'))}</small></div>
+          <div class="pack-list">${mine.map((p) => `<button type="button" class="pack ${cfg.packs.includes(p.id) ? 'on' : ''}" data-pack="${p.id}">
+            <b>${esc(p.name)}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('') || `<p class="muted">${esc(t('ssNoPacks'))}</p>`}</div></div>
+        <div class="setting"><div class="s-label"><b>${esc(t('music'))}</b></div>
+          <select class="select" id="style"><option value="shuffle">${esc(t('ssShuffle'))}</option>${STYLE_KEYS.map((k) => `<option value="${k}">${esc(styleName(k))}</option>`).join('')}</select></div>
+        <div class="setting"><div class="s-label"><b>${esc(t('ssSound'))}</b></div>
+          <label class="switch"><input type="checkbox" id="sound" ${cfg.mute ? '' : 'checked'}><span></span></label></div>
+        <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('ssSpeed'))}</b></div>
+          ${seg('speed', [['fast', t('fast')], ['normal', t('normal')], ['slow', t('slow')]], cfg.speed)}</div>
+        <div class="setting"><div class="s-label"><b>${esc(t('ssRounds'))}</b><small>${esc(t('ssRoundsDesc'))}</small></div>
+          <div class="stepper"><button type="button" data-step="-1">−</button><span id="rounds">${cfg.rounds}</span><button type="button" data-step="1">+</button></div></div>
+      </div>
+      <button class="btn accent block ss-go" id="go" ${cfg.packs.length ? '' : 'disabled'}>${esc(t('ssStart'))}</button>
+      <button class="btn block" id="copy" ${cfg.packs.length ? '' : 'disabled'}>${esc(t('ssCopy'))}</button>
+      <p class="fineprint">${esc(t('ssCopyDesc'))}</p>
+    </div>`;
+    const app = $('#app');
+    $('#style', app).value = audio.STYLES[cfg.style] ? cfg.style : 'shuffle';
+    app.querySelectorAll('[data-seg]').forEach((s) => s.querySelectorAll('[data-v]').forEach((b) => {
+      b.onclick = () => {
+        cfg[s.dataset.seg] = b.dataset.v;
+        if (s.dataset.seg === 'lang') { cfg.packs = null; draw(); return; }
+        s.querySelectorAll('[data-v]').forEach((x) => x.classList.toggle('on', x === b));
+      };
+    }));
+    app.querySelectorAll('[data-pack]').forEach((b) => {
+      b.onclick = () => {
+        const id = b.dataset.pack;
+        cfg.packs = cfg.packs.includes(id) ? cfg.packs.filter((x) => x !== id) : [...cfg.packs, id];
+        b.classList.toggle('on', cfg.packs.includes(id));
+        $('#go', app).disabled = $('#copy', app).disabled = !cfg.packs.length;
+      };
+    });
+    $('#style', app).onchange = (e) => { cfg.style = e.target.value; };
+    $('#sound', app).onchange = (e) => { cfg.mute = !e.target.checked; };
+    app.querySelectorAll('[data-step]').forEach((b) => {
+      b.onclick = () => { cfg.rounds = Math.min(10, Math.max(2, cfg.rounds + Number(b.dataset.step))); $('#rounds', app).textContent = cfg.rounds; };
+    });
+    $('#copy', app).onclick = async () => {
+      const url = tvLink();
+      try { await navigator.clipboard.writeText(url); toast(t('ssCopied')); } catch { prompt(t('ssCopy'), url); }
+    };
+    $('#go', app).onclick = () => {
+      try { localStorage.setItem(SETUP_KEY, JSON.stringify(cfg)); } catch { /* private mode */ }
+      start(true); // this click counts as the user gesture that allows sound
+    };
+  };
+  draw();
+}
+
+// ---------- the show ----------
+let el;
+let NAME_POOL = NAMES.en;
+let ROUNDS_PER_GAME = 4;
+
+function buildStage(needsClick) {
+  setLang(cfg.lang, false);
+  document.title = `${t('ssTitle')} · ${t('appName')}`;
+  NAME_POOL = NAMES[cfg.lang] || NAMES.en;
+  ROUNDS_PER_GAME = cfg.rounds;
+  SPEED = SPEEDS[cfg.speed] || SPEEDS.normal;
+  const words = t('appName').split(' ');
+  el = h(`<div class="stream slideshow">
+    ${needsClick ? `<div class="stream-start" id="start">
+      <div class="stream-start-inner">
+        <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+        <button class="btn accent">${esc(t('startShow'))}</button>
+        <p class="muted">${esc(t('startShowDesc'))}</p>
+      </div>
+    </div>` : ''}
+    <header class="st-head">
+      <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
+      <div class="st-music" id="np"></div>
+      <div class="st-round" id="round"></div>
+      <div class="st-join"><small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b></div>
+    </header>
+    <main class="st-main" id="main"></main>
+    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
+    <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
+    <div class="st-splash" id="splash"></div>
+  </div>`);
+  $('#app').replaceChildren(el);
+  const startEl = $('#start', el);
+  if (startEl) startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
+}
+
 function nowPlaying() {
-  const np = $('#np', el);
+  const np = el && $('#np', el);
+  if (!np) return;
   const playing = audio.nowPlaying();
-  const text = `♪ ${styleName(playing?.style || audio.getRoomStyle())}${playing ? ` · ${playing.title}` : ''}`;
+  const text = cfg.mute ? '' : `♪ ${styleName(playing?.style || audio.getRoomStyle())}${playing ? ` · ${playing.title}` : ''}`;
   if (np.textContent !== text) { np.textContent = text; np.classList.remove('pop'); void np.offsetWidth; np.classList.add('pop'); }
   np.classList.toggle('muted', !playing);
 }
-audio.onTrack(nowPlaying);
-audio.onChange(nowPlaying);
 
 let splashTimer = null;
 function splash(html, ms) {
@@ -260,7 +355,7 @@ async function titleCard() {
   audio.setScene('lobby', 0);
   $('#round', el).textContent = '';
   $('#main', el).innerHTML = `<div class="st-center">
-    <h1 class="logo slideshow-logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+    <h1 class="logo slideshow-logo">${esc(t('appName').split(' ').slice(0, 2).join(' '))}<br>${esc(t('appName').split(' ').slice(2).join(' '))}</h1>
     <p class="st-kicker" style="margin-top:3vh">${esc(t('joinOnPhone'))}</p>
     <div class="st-url">${esc(location.host)}</div>
   </div>`;
@@ -268,7 +363,7 @@ async function titleCard() {
 }
 
 function newPlayers() {
-  players = shuffle(NAMES).slice(0, 5).map((name, i) => ({ id: `p${i}`, name, score: 0 }));
+  players = shuffle(NAME_POOL).slice(0, 5).map((name, i) => ({ id: `p${i}`, name, score: 0 }));
   prevScores.clear();
   round = 0;
   board(null);
@@ -283,12 +378,19 @@ async function loop() {
   }
 }
 
-(async () => {
+// unlocked: the click that started the show already allowed sound (no "click to start" overlay).
+async function start(unlocked) {
+  audio.configure({ key: 'cae.slideshow.audio', screen: true });
+  audio.save({ music: cfg.mute ? 'off' : 'on', sfx: !cfg.mute });
+  if (unlocked) audio.unlock();
+  buildStage(!unlocked);
+  audio.onTrack(nowPlaying);
+  audio.onChange(nowPlaying);
   try {
-    const qs = new URLSearchParams({ lang: LANG });
-    if (params.get('packs')) qs.set('packs', params.get('packs'));
+    const qs = new URLSearchParams({ lang: cfg.lang });
+    if (cfg.packs?.length) qs.set('packs', cfg.packs.join(','));
     deck = await (await fetch(`/api/showcase?${qs}`)).json();
-  } catch { /* keep the empty deck; the loop below waits for cards */ }
+  } catch { /* keep the empty deck; handled below */ }
   if (!deck.black?.length || !deck.white?.length) {
     $('#main', el).innerHTML = `<div class="st-center"><p class="st-kicker">${esc(t('reconnecting'))}</p></div>`;
     setTimeout(() => location.reload(), 5000);
@@ -296,4 +398,7 @@ async function loop() {
   }
   nowPlaying();
   loop();
-})();
+}
+
+// A TV link (?go=1) starts straight away; otherwise show the setup screen first.
+if (params.get('go') === '1') start(false); else setup();
