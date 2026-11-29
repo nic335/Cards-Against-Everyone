@@ -592,6 +592,9 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .seat.played .seat-state { color: var(--good); }
 .seat.czar .seat-state { color: var(--accent); }
 
+/* Slideshow title card */
+.slideshow .slideshow-logo { font-size: calc(var(--u) * 8); animation: splashIn .9s var(--ease) both; }
+
 /* Big moments: round intro and "all cards are in" */
 .st-splash { position: absolute; inset: 0; z-index: 15; display: grid; place-items: center; pointer-events: none; opacity: 0; visibility: hidden; background: radial-gradient(closest-side, rgba(11, 11, 13, .92), rgba(11, 11, 13, .6)); transition: opacity .35s, visibility .35s; }
 .st-splash.show { opacity: 1; visibility: visible; }

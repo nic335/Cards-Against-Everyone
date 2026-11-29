@@ -167,6 +167,20 @@ The TV always plays the room's music style (set by the host) and shows what's pl
   <img src="docs/screenshots/tv-gameover.webp" alt="TV screen: final podium" width="420">
 </p>
 
+### Slideshow: a wallpaper for the TV
+
+Open **`/slideshow.html`** on a TV between games (or at a party) and it plays fake games on a loop with real cards: round intros, players browsing and changing their picks, the czar revealing answers, drumroll, winner and confetti, a podium every 4 rounds, then a "Join on your phone" title card. It plays the music too, changing style for each new game. No room or players needed. Click once to start the sound, press **F** for fullscreen.
+
+| Option | Example | Default |
+|---|---|---|
+| `lang` | `?lang=fr` | the browser's language |
+| `packs` | `?packs=fr-quebec` | Base Set (English) or Pack Français + Pack Québécois (French) |
+| `style` | `?style=edm` (or `shuffle`) | `shuffle` (a new style each game) |
+| `speed` | `?speed=fast`, `normal`, `slow` | `normal` |
+| `mute` | `?mute=1` | sound on |
+
+For example: `/slideshow.html?lang=fr&packs=fr-quebec&style=vibes`.
+
 ## Card Library: edit cards together, live
 
 When the host turns on **Card editing** before starting, everyone in the room gets a **Card Library** (a button in the lobby and in the game's top bar). It holds every card in the selected packs, with search and filters (black, white, changed, removed).

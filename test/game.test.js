@@ -61,6 +61,17 @@ test('community cards API: create, list, like, delete', async () => {
   assert.ok(fs.existsSync(path.join(dataDir, 'community.json')));
 });
 
+test('slideshow card sample: default packs per language, chosen packs, no pick 3', async () => {
+  const fr = await (await fetch(`${URL}/api/showcase?lang=fr`)).json();
+  assert.deepStrictEqual(fr.packs, ['fr-base', 'fr-quebec']);
+  assert.ok(fr.black.length > 10 && fr.white.length > 100);
+  assert.ok(fr.black.every((b) => b.pick <= 2 && b.text), 'only pick 1 and pick 2 prompts');
+  const en = await (await fetch(`${URL}/api/showcase?packs=en-family,not-a-pack`)).json();
+  assert.deepStrictEqual(en.packs, ['en-family'], 'unknown packs are ignored');
+  assert.strictEqual(new Set(en.white).size, en.white.length, 'no duplicate white cards');
+  assert.strictEqual((await fetch(`${URL}/slideshow.html`)).status, 200);
+});
+
 test('full game flow with 3 players', async () => {
   const [a, b, c] = [client(), client(), client()];
   const created = await a.call('room:create', { name: 'Alice', lang: 'en' });

@@ -64,6 +64,25 @@ function rateLimit(req) {
 
 app.get('/api/packs', (req, res) => res.json(cards.listPacks()));
 
+// A random sample of cards for the slideshow (attract mode). ?lang=fr|en, ?packs=id,id
+const sample = (arr, n) => {
+  const a = [...arr];
+  for (let i = a.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [a[i], a[j]] = [a[j], a[i]]; }
+  return a.slice(0, n);
+};
+app.get('/api/showcase', (req, res) => {
+  const asked = String(req.query.packs || '').split(',').map((s) => s.trim()).filter((id) => cards.hasPack(id));
+  const packs = asked.length ? asked : req.query.lang === 'fr' ? ['fr-base', 'fr-quebec'] : ['en-base'];
+  const black = [];
+  const white = [];
+  for (const id of packs) {
+    const c = cards.getPackCards(id);
+    black.push(...c.black.filter((b) => (b.pick || 1) <= 2).map((b) => ({ text: b.text, pick: b.pick || 1 })));
+    white.push(...c.white.map((w) => w.text));
+  }
+  res.set('Cache-Control', 'no-store').json({ packs, black: sample(black, 60), white: sample([...new Set(white)], 300) });
+});
+
 app.get('/api/community', (req, res) => {
   res.json(cards.listCommunity({ lang: req.query.lang, type: req.query.type, viewerId: viewerOf(req) }));
 });
