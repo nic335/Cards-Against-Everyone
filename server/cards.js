@@ -27,18 +27,21 @@ function readStore(file, key, label) {
     return [];
   }
 }
-// Writes are debounced and atomic (a temp file renamed over the old one).
+// Writes are debounced and atomic (a temp file renamed over the old one). flush() writes any
+// pending change at once, for when the server is stopped.
+const pending = [];
 function saver(file, data) {
   let timer = null;
-  return () => {
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      fs.mkdirSync(DATA_DIR, { recursive: true });
-      fs.writeFileSync(`${file}.tmp`, JSON.stringify(data()));
-      fs.renameSync(`${file}.tmp`, file);
-    }, 300);
+  const write = () => {
+    timer = null;
+    fs.mkdirSync(DATA_DIR, { recursive: true });
+    fs.writeFileSync(`${file}.tmp`, JSON.stringify(data()));
+    fs.renameSync(`${file}.tmp`, file);
   };
+  pending.push(() => { if (timer) { clearTimeout(timer); write(); } });
+  return () => { clearTimeout(timer); timer = setTimeout(write, 300); };
 }
+const flush = () => pending.forEach((f) => f());
 
 const community = readStore(COMMUNITY_FILE, 'cards', 'community cards');
 const scheduleSave = saver(COMMUNITY_FILE, () => ({ cards: community }));
@@ -103,6 +106,7 @@ function addCommunityCard({ type, text, lang, author, authorId }) {
   if (!text || text.length > MAX_TEXT) throw new Error('invalid_text');
   if (typeof authorId !== 'string' || authorId.length < 8 || authorId.length > 64) throw new Error('invalid_author');
   const pick = type === 'black' ? Math.min(3, Math.max(1, blanksIn(text))) : undefined;
+  if (type === 'black' && blanksIn(text) < 1) throw new Error('needs_blank');
   if (type === 'black' && blanksIn(text) > 3) throw new Error('too_many_blanks');
   const key = text.toLowerCase();
   if (community.some((c) => c.type === type && c.lang === lang && c.text.toLowerCase() === key)) throw new Error('duplicate');
@@ -204,6 +208,8 @@ function addPackCard(id, { type, text, author }, ownerId) {
   const p = ownPack(id, ownerId);
   type = type === 'black' ? 'black' : 'white';
   const clean = cleanCardText(type, text);
+  // Cards written in the Workshop need a blank to fill (imports keep the packs' question cards).
+  if (type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
   if (p.cards.some((c) => sameCard(c, type, clean.text))) throw new Error('duplicate');
   if (p.cards.length >= MAX_PACK_CARDS) throw new Error('pack_full');
   const card = { id: crypto.randomUUID(), type, ...clean, author: cleanAuthor(author) || p.author };
@@ -220,7 +226,61 @@ function removePackCard(id, cardId, ownerId) {
   saveCustom();
 }
 
-// Any pack with its cards, for the pack viewer. Custom pack cards carry their id (to remove them).
+// Several cards out of one of your packs at once. Returns how many were removed.
+function removePackCards(id, cardIds, ownerId) {
+  const p = ownPack(id, ownerId);
+  const ids = new Set(Array.isArray(cardIds) ? cardIds : []);
+  const before = p.cards.length;
+  p.cards = p.cards.filter((c) => !ids.has(c.id));
+  saveCustom();
+  return { removed: before - p.cards.length, pack: customSummary(p, ownerId) };
+}
+
+// New text for a card in one of your packs (same rules as writing one in the Workshop).
+function editPackCard(id, cardId, text, ownerId) {
+  const p = ownPack(id, ownerId);
+  const card = p.cards.find((c) => c.id === cardId);
+  if (!card) throw new Error('not_found');
+  const clean = cleanCardText(card.type, text);
+  if (card.type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
+  if (p.cards.some((c) => c !== card && sameCard(c, card.type, clean.text))) throw new Error('duplicate');
+  Object.assign(card, clean);
+  saveCustom();
+  return { id: card.id, type: card.type, text: card.text, pick: card.pick, author: card.author };
+}
+
+// Copies cards into one of your packs from any pack (custom, community or built-in), or moves
+// them out of one of your packs into another. Cards are picked by the ids getPack gives them.
+// Cards already in the target are skipped; when moving, they still leave the source.
+function transferCards({ from, to, cardIds, move }, ownerId) {
+  const target = ownPack(to, ownerId);
+  if (from === to) throw new Error('invalid');
+  const source = findCustom(from);
+  if (move && (!source || source.ownerId !== ownerId)) throw new Error('forbidden');
+  const ids = new Set(Array.isArray(cardIds) ? cardIds.map(String) : []);
+  const picked = getPack(from).cards.filter((c) => ids.has(String(c.id)));
+  let added = 0;
+  let skipped = 0;
+  const leaving = new Set();
+  for (const c of picked) {
+    let clean;
+    try { clean = cleanCardText(c.type, c.text); } catch { skipped++; continue; }
+    if (target.cards.some((x) => sameCard(x, c.type, clean.text))) { skipped++; leaving.add(c.id); continue; }
+    if (target.cards.length >= MAX_PACK_CARDS) { skipped++; continue; }
+    target.cards.push({ id: crypto.randomUUID(), type: c.type, ...clean, author: c.author || target.author });
+    added++;
+    leaving.add(c.id);
+  }
+  if (move) source.cards = source.cards.filter((c) => !leaving.has(c.id));
+  saveCustom();
+  return {
+    added, skipped, moved: move ? leaving.size : 0,
+    target: customSummary(target, ownerId), source: source ? customSummary(source, ownerId) : null,
+  };
+}
+
+// Any pack with its cards, for the pack viewer. Every card has an id: its own in a custom pack,
+// its position otherwise (enough to pick cards to copy).
 function getPack(id, viewerId) {
   const custom = findCustom(id);
   if (custom) {
@@ -234,7 +294,7 @@ function getPack(id, viewerId) {
     cards: [
       ...c.black.map((b) => ({ type: 'black', text: b.text, pick: b.pick || 1, author: b.author })),
       ...c.white.map((w) => ({ type: 'white', text: w.text, author: w.author })),
-    ],
+    ].map((card, i) => ({ id: String(i), ...card })),
   };
 }
 
@@ -279,6 +339,7 @@ const packName = (id) => packs.get(id)?.name || findCustom(id)?.name || (id === 
 
 module.exports = {
   LANGS, MAX_TEXT, listPacks, getPackCards, communityPackId, addCommunityCard, listCommunity, deleteCommunityCard, toggleLike,
-  cleanCardText, packName, createPack, updatePack, deletePack, addPackCard, removePackCard, getPack, exportPack, importPack,
+  cleanCardText, packName, flush, createPack, updatePack, deletePack, addPackCard, removePackCard, removePackCards, editPackCard,
+  transferCards, getPack, exportPack, importPack,
   hasPack: (id) => packs.has(id) || /^community-(en|fr)$/.test(id) || !!findCustom(id),
 };

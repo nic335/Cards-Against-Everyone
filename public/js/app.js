@@ -38,6 +38,16 @@ const store = {
 // (music off, their own style) never leak onto the TV. The TV always plays the room's music.
 audio.configure({ key: WATCH ? 'cae.tv.audio' : `${prefix}audio`, screen: !!WATCH, muted: params.get('mute') === '1' });
 
+// Lobby and home on a computer scale up with the window, so a big monitor or a zoomed-out browser
+// isn't left with a small column in the middle. Width decides, capped by height so the lobby's
+// settings stay mostly in view. The layout is designed for about 1560 x 820.
+function fitPage() {
+  const k = Math.max(1, Math.min(innerWidth / 1560, innerHeight / 820));
+  document.documentElement.style.setProperty('--fit', k.toFixed(3));
+}
+fitPage();
+addEventListener('resize', fitPage);
+
 function setUrl(mut) {
   const u = new URL(location.href);
   mut(u.searchParams);
@@ -432,6 +442,10 @@ function Home() {
         <button class="btn accent" id="join">${esc(t('joinGame'))}</button>
       </div>
     </div>
+    <div class="panel open-games">
+      <h3>${esc(t('openGames'))}</h3>
+      <div class="og-list" id="openGames"><p class="muted og-empty">…</p></div>
+    </div>
     <a class="workshop-link" href="#/workshop">
       <div class="mini-cards"><span></span><span></span></div>
       <div><b>${esc(t('workshop'))}</b><small>${esc(t('workshopDesc'))}</small></div>
@@ -471,7 +485,34 @@ function Home() {
   codeIn.addEventListener('keydown', (e) => { if (e.key === 'Enter') join(); });
   if (params.get('room') && !store.name) setTimeout(() => nameIn.focus(), 400);
   bindSound(el);
-  return { el };
+
+  // Open games: public rooms anyone can join without the code. Refreshed every few seconds.
+  const og = $('#openGames', el);
+  async function loadOpenGames() {
+    if (!socket.connected) return;
+    const res = await emit('rooms:public');
+    if (!res.ok) return;
+    if (!res.rooms.length) { og.innerHTML = `<p class="muted og-empty">${esc(t('noOpenGames'))}</p>`; return; }
+    og.innerHTML = res.rooms.map((r) => `<div class="og-row">
+        ${avatar(r.host || '?')}
+        <div class="grow"><b>${esc(t('gameOf', r.host || '?'))}</b>
+          <small>${esc(t('seats', r.players, r.max))} · ${esc(r.phase === 'lobby' ? t('openInLobby') : t('openPlaying', r.round))} · ${esc(r.lang.toUpperCase())}</small></div>
+        <button class="btn small accent" data-join="${esc(r.code)}">${esc(t('joinGame'))}</button>
+      </div>`).join('');
+    og.querySelectorAll('[data-join]').forEach((b) => {
+      b.onclick = async () => {
+        const name = getName(); if (!name) return;
+        b.disabled = true;
+        const res2 = await act('room:join', { name, code: b.dataset.join });
+        b.disabled = false;
+        if (res2.ok) onJoined(res2); else loadOpenGames();
+      };
+    });
+  }
+  loadOpenGames();
+  const ogTimer = setInterval(loadOpenGames, 5000);
+  socket.on('connect', loadOpenGames);
+  return { el, destroy: () => { clearInterval(ogTimer); socket.off('connect', loadOpenGames); } };
 }
 
 // ---------- Password (outside visitors, when the host turned it on) ----------
@@ -545,13 +586,14 @@ function bindKicks(container) {
 }
 
 function Lobby() {
-  const el = h(`<div class="screen">
+  const el = h(`<div class="screen lobby">
     <div class="topbar">
       <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
       <h2>${esc(t('lobby'))}</h2>
       ${soundButton()}
       <button class="btn small" id="add">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('addCard'))}</button>
     </div>
+    <div class="lobby-cols"><div class="lobby-side">
     <div class="room-code-wrap">
       <small>${esc(t('roomCode'))}</small>
       <div class="room-code">${state.code.split('').map((c) => `<span>${c}</span>`).join('')}</div>
@@ -574,9 +616,11 @@ function Lobby() {
         </div>
         <button class="btn small block cast-btn hidden" id="cast"></button>
       </div>
-      <div class="panel" id="settings"></div>
     </div>
+    </div>
+    <div class="lobby-settings" id="settings"></div>
     <div class="lobby-actions" id="actions"></div>
+    </div>
   </div>`);
   bindSound(el);
   $('#stream', el).onclick = openStream;
@@ -617,21 +661,32 @@ function Lobby() {
         <button ${dis} data-step="${key}" data-d="1" data-min="${min}" data-max="${max}">+</button></div>`;
     const sw = (key) => `<label class="switch"><input type="checkbox" ${dis} data-switch="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
     const box = $('#settings', el);
-    box.innerHTML = `<h3>${esc(t('settings'))}</h3>
+    // Redrawn on every change: keep each column where the player had scrolled it.
+    const scrolled = [...box.querySelectorAll('.settings-panel, .packs-body')].map((n) => n.scrollTop);
+    // Two panels: settings and card packs, each its own column on a wide screen.
+    box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
+      <div class="settings-grid">
       <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('handSize'))}</b></div>${stepper('handSize', 5, 12)}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('maxPlayers'))}</b></div>${stepper('maxPlayers', 3, 16)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('blanks'))}</b></div>${stepper('blanks', 0, 50)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>
+        <label class="switch"><input type="checkbox" ${dis} data-public ${s.public ? 'checked' : ''}><span></span></label></div>
       <div class="setting"><div class="s-label"><b>${esc(t('cardEditing'))}</b><small>${esc(t('cardEditingDesc'))}</small></div>${sw('cardEditing')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('roomMusic'))}</b><small>${esc(t('roomMusicDesc'))}</small></div>
         <select class="select" data-music ${dis}>${styleOptions(s.musicStyle)}</select></div>
-      <div class="setting" style="display:block"><div class="s-label"><b>${esc(t('packs'))}</b></div>
+      </div></div>
+      <div class="panel packs-panel"><div class="row packs-head"><h3 class="grow">${esc(t('packs'))}</h3>
+        <button class="btn small ghost" data-refresh-packs>↻ ${esc(t('refreshPacks'))}</button></div>
+        <div class="packs-body">
         ${groups.map(([name, list]) => `<div class="pack-group"><small>${esc(name)}</small><div class="pack-list">
           ${list.map((p) => `<button class="pack ${s.packs.includes(p.id) ? 'on' : ''}" ${dis} data-pack="${p.id}">
             <b>${esc(p.name)}${p.community || p.custom ? ` · ${p.lang.toUpperCase()}` : ''}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
         </div></div>`).join('')}
-      </div>`;
+      </div></div>`;
+    box.querySelectorAll('.settings-panel, .packs-body').forEach((n, i) => { n.scrollTop = scrolled[i] || 0; });
     box.querySelectorAll('[data-step]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.step;
@@ -640,6 +695,15 @@ function Lobby() {
       };
     });
     box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
+    $('[data-public]', box).onchange = (e) => act('room:public', { on: e.target.checked });
+    // Pulls new cards into the list (and their counts), e.g. cards just added to a pack in the Workshop.
+    $('[data-refresh-packs]', box).onclick = async (e) => {
+      e.currentTarget.disabled = true;
+      await loadPacks(true);
+      lastSettingsKey = '';
+      update();
+      toast(t('packsReloaded'));
+    };
     $('[data-music]', box).onchange = (e) => { audio.unlock(); send({ musicStyle: e.target.value }); };
     box.querySelectorAll('[data-pack]').forEach((b) => {
       b.onclick = () => {
@@ -979,7 +1043,14 @@ function showScores() {
       ${isHost && p.id !== state.me.id && !p.isBot ? `<button class="btn small ghost danger" data-kick="${p.id}">${esc(t('kick'))}</button>` : ''}
       <span class="pts">${p.score}</span></div>`).join('');
   sheet(`<h3>${esc(t('scores'))}</h3>${rows}
-    <div class="row" style="margin-top:14px"><button class="btn grow" data-share>${esc(t('shareInvite'))}</button></div>`, (el, close) => {
+    <div class="row" style="margin-top:14px;flex-wrap:wrap"><button class="btn grow" data-share>${esc(t('shareInvite'))}</button>
+      ${isHost ? `<button class="btn grow" data-refresh>↻ ${esc(t('refreshPacks'))}</button>` : ''}</div>
+    ${isHost ? `<p class="muted" style="font-size:12.5px;margin:8px 0 0">${esc(t('refreshPacksDesc'))}</p>` : ''}`, (el, close) => {
+    $('[data-refresh]', el)?.addEventListener('click', async (e) => {
+      e.currentTarget.disabled = true;
+      const r = await act('deck:refresh');
+      if (r.ok) { toast(t('packsRefreshed', r.black, r.white)); close(); } else e.currentTarget.disabled = false;
+    });
     bindKicks(el);
     el.querySelectorAll('[data-kick]').forEach((b) => b.addEventListener('click', () => close()));
     $('[data-share]', el).onclick = share;
@@ -1140,6 +1211,7 @@ function Workshop() {
   $('#submit', el).onclick = async (e) => {
     const value = text.value.trim();
     if (!value) { text.focus(); return; }
+    if (ws.type === 'black' && !value.includes('_')) { toast(tErr('needs_blank'), 'err'); vibrate(80); text.focus(); return; }
     const author = $('#author', el).value.trim();
     if (author) store.name = author;
     const btn = e.currentTarget;
@@ -1238,74 +1310,162 @@ function Workshop() {
     });
   };
 
-  // One pack: its cards, and what you can do with it.
+  // Picks one of my packs as a destination (or makes a new one). Returns the pack, or null.
+  async function pickTarget(title, exceptId) {
+    const mine = myPacks().filter((p) => p.id !== exceptId);
+    if (!mine.length) return createPack();
+    const picked = await sheet(`<h3>${esc(title)}</h3><div class="ws-pack-list">
+        ${mine.map((p) => `<button class="ws-pack" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(t('cardsCount', p.black, p.white))} · ${esc(p.lang.toUpperCase())}</small></button>`).join('')}
+        <button class="btn small block" data-new>${plus} ${esc(t('newPack'))}</button></div>`, (s, close) => {
+      s.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => close(b.dataset.id); });
+      $('[data-new]', s).onclick = () => close('__new');
+    });
+    if (picked === '__new') return createPack();
+    return mine.find((p) => p.id === picked) || null;
+  }
+
+  // New text for one of my cards.
+  const editSheet = (card) => sheet(
+    `<h3>${esc(t('editCardTitle'))}</h3>
+     <form class="stack"><textarea class="input" rows="3" maxlength="160" required>${esc(card.text)}</textarea>
+       ${card.type === 'black' ? `<button type="button" class="btn small" data-blank>${esc(t('insertBlank'))} _</button>` : ''}
+       <div class="row"><button type="button" class="btn grow" data-no>${esc(t('cancel'))}</button><button class="btn primary grow">${esc(t('save'))}</button></div></form>`,
+    (s, close) => {
+      const ta = $('textarea', s);
+      setTimeout(() => ta.focus(), 60);
+      $('[data-blank]', s)?.addEventListener('click', () => insertBlankAt(ta));
+      $('[data-no]', s).onclick = () => close(null);
+      $('form', s).onsubmit = (e) => { e.preventDefault(); close(ta.value.trim() || null); };
+    },
+  );
+
+  // One pack: its cards, and what you can do with them (the card manager). "Select" picks cards
+  // to copy into one of my packs, or, from my own pack, to move to another or remove. In my own
+  // pack, tapping a card edits it.
   async function packSheet(id) {
     let p;
     try { p = await wsApi(`/api/packs/${encodeURIComponent(id)}`); } catch (e) { fail(e); return; }
-    let limit = 200;
+    const view = { q: '', type: '', limit: 200, selecting: false, sel: new Set() };
     sheet(`<div class="pack-sheet">
-        <h3 id="psName">${esc(p.name)}</h3>
+        <h3 id="psName"></h3>
         <small class="muted" id="psMeta"></small>
         <div class="row ps-actions">
           <a class="btn small" href="/api/packs/${encodeURIComponent(id)}/export" download>${esc(t('exportPack'))}</a>
           ${p.mine ? `<button class="btn small" data-rename>${esc(t('renamePack'))}</button><button class="btn small danger" data-delete>${esc(t('deletePack'))}</button>`
     : `<button class="btn small" data-copy>${esc(t('copyToMine'))}</button>`}
+          <span class="grow"></span>
+          <button class="btn small accent" data-select>${esc(t('selectCards'))}</button>
+        </div>
+        <div class="row ps-filter">
+          <input class="input grow" type="search" id="psQ" autocomplete="off" placeholder="${esc(t('searchCards'))}">
+          <div class="segmented" id="psType"><button data-t="" class="on">${esc(t('all'))}</button><button data-t="black">${esc(t('prompt'))}</button><button data-t="white">${esc(t('answer'))}</button></div>
+        </div>
+        <div class="ps-bar hidden" id="psBar">
+          <b id="psCount"></b><span class="grow"></span>
+          <button class="btn small ghost" data-all>${esc(t('selectAll'))}</button>
+          <button class="btn small" data-copyto>${esc(t('copyTo'))}</button>
+          ${p.mine ? `<button class="btn small" data-moveto>${esc(t('moveTo'))}</button><button class="btn small danger" data-remove>${esc(t('removeCards'))}</button>` : ''}
         </div>
         <div class="ps-cards" id="psCards"></div>
       </div>`, (s, close) => {
+      const shown = () => p.cards.filter((c) => (!view.type || c.type === view.type) && (!view.q || c.text.toLowerCase().includes(view.q)));
+      const changed = () => { loadPacksList(); ui.packs = null; };
       function draw() {
         const black = p.cards.filter((c) => c.type === 'black').length;
         $('#psName', s).textContent = p.name;
         $('#psMeta', s).textContent = `${t('cardsCount', black, p.cards.length - black)} · ${p.lang.toUpperCase()}${p.author ? ` · ${t('by')} ${p.author}` : ''}`;
+        $('[data-select]', s).textContent = view.selecting ? t('doneSelecting') : t('selectCards');
+        $('#psBar', s).classList.toggle('hidden', !view.selecting);
+        $('#psCount', s).textContent = t('nSelected', view.sel.size);
+        s.querySelectorAll('#psBar [data-copyto], #psBar [data-moveto], #psBar [data-remove]').forEach((b) => { b.disabled = !view.sel.size; });
         const list = $('#psCards', s);
+        const cards = shown();
         if (!p.cards.length) { list.innerHTML = `<p class="muted ws-empty">${esc(t('packEmpty'))}</p>`; return; }
-        list.innerHTML = p.cards.slice(0, limit).map((c) => `<div class="ps-card ${c.type}"><span>${esc(c.text)}</span>
-            ${p.mine ? `<button data-rm="${esc(c.id)}" aria-label="${esc(t('delete'))}">×</button>` : ''}</div>`).join('')
-          + (p.cards.length > limit ? `<button class="btn small block" data-more>${esc(t('showAllCards', p.cards.length))}</button>` : '');
-        $('[data-more]', list)?.addEventListener('click', () => { limit = Infinity; draw(); });
-        list.querySelectorAll('[data-rm]').forEach((b) => {
-          b.onclick = async () => {
-            try {
-              await wsApi(`/api/custom-packs/${encodeURIComponent(id)}/cards/${encodeURIComponent(b.dataset.rm)}`, { method: 'DELETE' });
-              p.cards = p.cards.filter((c) => c.id !== b.dataset.rm);
-              draw();
-              loadPacksList();
-              ui.packs = null;
-            } catch (e) { fail(e); }
-          };
-        });
+        if (!cards.length) { list.innerHTML = `<p class="muted ws-empty">${esc(t('noCards'))}</p>`; return; }
+        list.innerHTML = cards.slice(0, view.limit).map((c) => `<div class="ps-card ${c.type} ${view.selecting ? 'selecting' : ''} ${view.sel.has(c.id) ? 'sel' : ''} ${p.mine && !view.selecting ? 'editable' : ''}" data-id="${esc(c.id)}">
+            ${view.selecting ? '<i class="ps-check"></i>' : ''}<span>${esc(c.text)}</span>
+            ${p.mine && !view.selecting ? `<button data-rm="${esc(c.id)}" aria-label="${esc(t('delete'))}">×</button>` : ''}</div>`).join('')
+          + (cards.length > view.limit ? `<button class="btn small block" data-more>${esc(t('showAllCards', cards.length))}</button>` : '');
+        $('[data-more]', list)?.addEventListener('click', () => { view.limit = Infinity; draw(); });
       }
-      draw();
+      // One listener for the whole list: select, edit or remove a card.
+      $('#psCards', s).addEventListener('click', async (e) => {
+        const rm = e.target.closest('[data-rm]');
+        const row = e.target.closest('.ps-card');
+        if (!row) return;
+        const card = p.cards.find((c) => c.id === row.dataset.id);
+        if (!card) return;
+        if (rm) {
+          try {
+            await wsApi(`/api/custom-packs/${encodeURIComponent(id)}/cards/${encodeURIComponent(card.id)}`, { method: 'DELETE' });
+            p.cards = p.cards.filter((c) => c !== card);
+            draw(); changed();
+          } catch (err) { fail(err); }
+        } else if (view.selecting) {
+          if (view.sel.has(card.id)) view.sel.delete(card.id); else view.sel.add(card.id);
+          draw();
+        } else if (p.mine) {
+          const text = await editSheet(card);
+          if (!text || text === card.text) return;
+          try {
+            Object.assign(card, await wsApi(`/api/custom-packs/${encodeURIComponent(id)}/cards/${encodeURIComponent(card.id)}`, { method: 'PATCH', body: JSON.stringify({ text }) }));
+            draw(); changed();
+          } catch (err) { fail(err); }
+        }
+      });
+      $('#psQ', s).addEventListener('input', (e) => { view.q = e.target.value.trim().toLowerCase(); draw(); });
+      s.querySelectorAll('#psType [data-t]').forEach((b) => {
+        b.onclick = () => { view.type = b.dataset.t; s.querySelectorAll('#psType [data-t]').forEach((x) => x.classList.toggle('on', x === b)); draw(); };
+      });
+      $('[data-select]', s).onclick = () => { view.selecting = !view.selecting; view.sel.clear(); draw(); };
+      $('[data-all]', s).onclick = () => {
+        const ids = shown().map((c) => c.id);
+        const all = ids.every((x) => view.sel.has(x));
+        ids.forEach((x) => (all ? view.sel.delete(x) : view.sel.add(x)));
+        draw();
+      };
+      async function transfer(move) {
+        const target = await pickTarget(move ? t('moveTo') : t('copyTo'), id);
+        if (!target) return;
+        try {
+          const r = await wsApi('/api/custom-packs/transfer', { method: 'POST', body: JSON.stringify({ from: id, to: target.id, cardIds: [...view.sel], move }) });
+          const n = move ? r.moved : r.added;
+          toast(`${t(move ? 'movedCards' : 'copiedCards', n, target.name)}${r.skipped ? t('alreadyThere', r.skipped) : ''}`);
+          if (move) p.cards = p.cards.filter((c) => !view.sel.has(c.id));
+          view.sel.clear();
+          draw(); changed();
+        } catch (err) { fail(err); }
+      }
+      $('[data-copyto]', s).onclick = () => transfer(false);
+      $('[data-moveto]', s)?.addEventListener('click', () => transfer(true));
+      $('[data-remove]', s)?.addEventListener('click', async () => {
+        if (!(await confirmSheet(t('removeConfirm', view.sel.size)))) return;
+        try {
+          await wsApi(`/api/custom-packs/${encodeURIComponent(id)}/cards/remove`, { method: 'POST', body: JSON.stringify({ cardIds: [...view.sel] }) });
+          p.cards = p.cards.filter((c) => !view.sel.has(c.id));
+          view.sel.clear();
+          draw(); changed();
+        } catch (err) { fail(err); }
+      });
       $('[data-rename]', s)?.addEventListener('click', async () => {
         const name = await nameSheet(t('renamePack'), p.name);
         if (!name) return;
-        try { p = { ...p, ...(await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })) }; draw(); loadPacksList(); ui.packs = null; } catch (e) { fail(e); }
+        try { p = { ...p, ...(await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'PATCH', body: JSON.stringify({ name }) })) }; draw(); changed(); } catch (e) { fail(e); }
       });
       $('[data-delete]', s)?.addEventListener('click', async () => {
         if (!(await confirmSheet(t('deletePackConfirm', p.name)))) return;
-        try { await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'DELETE' }); close(); loadPacksList(); ui.packs = null; } catch (e) { fail(e); }
+        try { await wsApi(`/api/custom-packs/${encodeURIComponent(id)}`, { method: 'DELETE' }); close(); changed(); } catch (e) { fail(e); }
       });
       $('[data-copy]', s)?.addEventListener('click', async () => {
         try { if (await importData(await wsApi(`/api/packs/${encodeURIComponent(id)}/export`))) close(); } catch (e) { fail(e); }
       });
+      draw();
     });
   }
 
   // A community card into one of my packs.
   async function addToPack(card) {
-    const mine = myPacks();
-    let pack = null;
-    if (!mine.length) pack = await createPack();
-    else {
-      const picked = await sheet(`<h3>${esc(t('pickPack'))}</h3><div class="ws-pack-list">
-          ${mine.map((p) => `<button class="ws-pack" data-id="${esc(p.id)}"><b>${esc(p.name)}</b><small>${esc(t('cardsCount', p.black, p.white))}</small></button>`).join('')}
-          <button class="btn small block" data-new>${plus} ${esc(t('newPack'))}</button></div>`, (s, close) => {
-        s.querySelectorAll('[data-id]').forEach((b) => { b.onclick = () => close(b.dataset.id); });
-        $('[data-new]', s).onclick = () => close('__new');
-      });
-      if (picked === '__new') pack = await createPack();
-      else pack = mine.find((p) => p.id === picked) || null;
-    }
+    const pack = await pickTarget(t('pickPack'));
     if (!pack) return;
     try {
       await wsApi(`/api/custom-packs/${pack.id}/cards`, { method: 'POST', body: JSON.stringify({ type: card.type, text: card.text, author: card.author }) });
@@ -1683,7 +1843,7 @@ function Stream() {
       <div class="st-join" id="join"></div>
     </header>
     <main class="st-main" id="main"></main>
-    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
+    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div class="st-box st-board-box"><div id="board" class="st-board st-fit"></div></div></aside>
     <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
     <div class="st-splash" id="splash"></div>
   </div>`);
@@ -1848,6 +2008,7 @@ function Stream() {
       }
       row.classList.toggle('off', !p.connected);
     });
+    fitSoon();
   }
 
   function update() {
@@ -1858,18 +2019,20 @@ function Stream() {
     $('#join', el).innerHTML = `<small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b><span class="st-code">${esc(state.code)}</span>`;
     nowPlaying();
     $('#round', el).textContent = state.round && state.phase !== 'lobby' ? `${t('roundOf', state.round)} · ${t('czar')}: ${nameOf(state.czarId)}` : '';
-    board();
+    // The scores wait for the drumroll, so the scoreboard doesn't give the winner away.
+    if (!(state.winner && !revealReady())) board();
     const ph = state.phase;
 
     if (ph === 'lobby') {
-      setMain('lobby', `<div class="st-center">
+      setMain('lobby', `<div class="st-box"><div class="st-center st-fit">
         <p class="st-kicker">${esc(t('joinOnPhone'))}</p>
         <div class="st-url">${esc(location.host)}</div>
         <div class="room-code st-bigcode">${state.code.split('').map((c) => `<span>${esc(c)}</span>`).join('')}</div>
         <div class="player-list st-players" id="lp"></div>
-        <p class="st-kicker waiting-dots" style="margin-top:3vh">${esc(t('waitingHost'))}</p>
-      </div>`);
+        <p class="st-kicker waiting-dots" style="margin-top:calc(var(--u) * 2)">${esc(t('waitingHost'))}</p>
+      </div></div>`);
       keyed($('#lp', el), state.players, (p) => p.id, (p) => h(`<div class="player-chip">${avatar(p.name)}<span>${esc(p.name)}</span></div>`));
+      fitSoon();
       return;
     }
 
@@ -1877,22 +2040,23 @@ function Stream() {
       const sorted = [...state.players].sort((a, b) => b.score - a.score);
       const winner = state.players.find((p) => p.id === state.gameWinnerId);
       const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
-      setMain(`over:${state.round}`, `<div class="st-over">
+      setMain(`over:${state.round}`, `<div class="st-box"><div class="st-over st-fit">
         <div class="podium">${[sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('')}</div>
         <p class="champion">${esc(title)}</p>
         <div class="history st-history">${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}</div>
-      </div>`);
+      </div></div>`);
+      fitSoon();
       return;
     }
 
     moments();
     if (ph === 'playing') {
       setMain(`play:${state.round}`, `<div class="st-play">
-        <div class="st-play-top">
+        <div class="st-box st-play-top-box"><div class="st-play-top st-fit">
           <div class="st-black" id="sb"></div>
           <div class="st-play-side"><div class="st-czar" id="czar"></div><div id="ss"></div><div class="pile st-pile" id="pile"></div></div>
-        </div>
-        <div class="st-seats" id="seats"></div>
+        </div></div>
+        <div class="st-box st-seats-box"><div class="st-seats st-fit" id="seats"></div></div>
       </div>`);
       black($('#sb', el), null);
       czarSpot();
@@ -1907,13 +2071,17 @@ function Stream() {
         c.style.transform = `rotate(${((i * 37) % 25) - 12}deg) translate(${((i * 29) % 41) - 20}px, ${((i * 17) % 21) - 10}px)`;
         return c;
       });
+      fitSoon();
       return;
     }
 
     // judging, roundEnd, and the final round's reveal before the game-over screen
     setMain(`judge:${state.round}`, `<div class="st-judge">
-      <div class="st-judge-top"><div class="st-black small" id="sb"></div><div class="st-judge-status"><div class="st-czar" id="czar"></div><div id="ss"></div></div></div>
-      <div class="submissions st-subs ${state.black.pick > 1 ? 'multi' : ''}" id="subs"></div>
+      <div class="st-box st-judge-side"><div class="st-fit"><div class="st-black small" id="sb"></div><div class="st-czar" id="czar"></div></div></div>
+      <div class="st-judge-main">
+        <div class="st-judge-status" id="ss"></div>
+        <div class="submissions st-subs ${state.black.pick > 1 ? 'multi' : ''}" id="subs"></div>
+      </div>
     </div>`);
     czarSpot();
     const ready = revealReady();
@@ -1927,7 +2095,60 @@ function Stream() {
     subs.classList.toggle('suspense', !!state.winner && !ready);
     const opts = { judging: ph === 'judging', focusId: state.focusSub, winnerId: ready ? state.winner?.submissionId : null, onFlip: () => audio.sfx('flip') };
     keyed(subs, state.submissions, (s) => s.id, (s) => createSub(s, state.black.pick), (n, s, i) => updateSub(n, s, i, opts));
+    fitSoon();
   }
+
+  // ---- autoscaling ----
+  // Shrinks an area's content (.st-fit) until it fits its box, by setting --fs (the unit inside
+  // is var(--u0) * --fs). A few passes, since shrinking can rewrap rows (seats, chips).
+  function fitBox(box) {
+    const inner = box?.querySelector(':scope > .st-fit');
+    if (!inner || !box.clientWidth || !box.clientHeight) return;
+    let fs = 1;
+    inner.style.setProperty('--fs', fs);
+    for (let i = 0; i < 4; i++) {
+      const k = Math.min(box.clientWidth / inner.offsetWidth, box.clientHeight / inner.offsetHeight);
+      if (k >= 0.995) break;
+      fs = Math.max(0.3, fs * k * (i ? 0.98 : 1));
+      inner.style.setProperty('--fs', fs.toFixed(3));
+    }
+  }
+  // The played cards: the card width (and columns) that is largest while every submission fits.
+  function fitSubs() {
+    const subs = $('#subs', el);
+    if (!subs || !state?.black) return;
+    const n = Math.max(1, subs.children.length);
+    const k = state.black.pick || 1;
+    const u = parseFloat(getComputedStyle(el).getPropertyValue('--u0')) || innerWidth / 100;
+    const cs = getComputedStyle(subs);
+    const W = subs.clientWidth;
+    const H = subs.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+    const g = u * 1.6; // gap between submissions
+    const label = u * 1.4; // room for the name tag under a winning card
+    let best = { w: 0, cols: 1 };
+    for (let cols = 1; cols <= n; cols++) {
+      const rows = Math.ceil(n / cols);
+      const byW = (W - (cols - 1) * g) / (cols * (k + (k - 1) * 0.05));
+      const byH = (H - (rows - 1) * g - rows * label) / (rows * 1.4);
+      const w = Math.min(byW, byH);
+      if (w > best.w + 0.5) best = { w, cols };
+    }
+    const w = Math.max(u * 5, Math.min(best.w, u * (k > 1 ? 17 : 22)));
+    subs.style.setProperty('--sw', `${Math.floor(w)}px`);
+    subs.style.setProperty('--cols', best.cols);
+  }
+  function fit() {
+    el.querySelectorAll('.st-box').forEach(fitBox);
+    fitSubs();
+  }
+  let fitQueued = false;
+  function fitSoon() {
+    if (fitQueued) return;
+    fitQueued = true;
+    requestAnimationFrame(() => { fitQueued = false; fit(); });
+  }
+  new ResizeObserver(fitSoon).observe(el);
+  document.fonts?.ready.then(fitSoon);
   return { el, update };
 }
 

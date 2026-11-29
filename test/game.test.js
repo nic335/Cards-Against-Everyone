@@ -45,6 +45,8 @@ test('community cards API: create, list, like, delete', async () => {
   const card = await res.json();
   assert.strictEqual(card.pick, 2);
   assert.strictEqual(card.text, 'Test _ and _.');
+  const noBlank = await fetch(`${URL}/api/community`, { method: 'POST', headers, body: JSON.stringify({ type: 'black', text: 'What is love?', lang: 'en' }) });
+  assert.strictEqual((await noBlank.json()).error, 'needs_blank');
   const dup = await fetch(`${URL}/api/community`, { method: 'POST', headers, body: JSON.stringify({ type: 'black', text: 'test _ and _.', lang: 'en' }) });
   assert.strictEqual(dup.status, 400);
   const liked = await (await fetch(`${URL}/api/community/${card.id}/like`, { method: 'POST', headers })).json();
@@ -72,6 +74,8 @@ test('custom packs: create, add cards, export, import, use in a game, owner-only
   assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'black', text: 'Are we there yet? _' })).status, 201);
   for (const text of ['Gas station sushi.', 'The wrong exit.', 'Singing loudly.']) await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text });
   assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text: 'the WRONG exit.' })).status, 400, 'duplicate');
+  const noBlank = await post(`/api/custom-packs/${pack.id}/cards`, { type: 'black', text: 'Why is the sky blue?' });
+  assert.deepStrictEqual([noBlank.status, (await noBlank.json()).error], [400, 'needs_blank']);
   assert.strictEqual((await post(`/api/custom-packs/${pack.id}/cards`, { type: 'white', text: 'Not mine.' }, other)).status, 403);
 
   const listed = (await (await fetch(`${URL}/api/packs`, { headers: me })).json()).find((p) => p.id === pack.id);
@@ -511,6 +515,137 @@ test('a player who lost their session gets their seat back by name, only while d
   await until(() => again.state?.me);
   assert.deepStrictEqual(again.state.me.hand.map((x) => x.id), hand);
   assert.strictEqual(a.state.players.length, 3);
+});
+
+test('a dropped player keeps their seat, and the host the role, for 2 minutes', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const { Room } = require('../server/game');
+  const room = new Room('GRCE', 'en', () => {});
+  const host = room.addPlayer('Host');
+  const bob = room.addPlayer('Bob');
+  const cara = room.addPlayer('Cara');
+
+  // The host drops out and comes back within the grace period: still host, nobody took it.
+  room.setConnected(host.id, false);
+  t.mock.timers.tick(60000);
+  room.setConnected(bob.id, false);
+  room.setConnected(bob.id, true);
+  assert.strictEqual(room.hostId, host.id, 'a reconnecting player does not grab the host role');
+  assert.ok(room.players.has(host.id), 'lobby seat kept past the old 60 s');
+  room.setConnected(host.id, true);
+  t.mock.timers.tick(120000);
+  assert.strictEqual(room.hostId, host.id);
+
+  // Gone for longer: the role moves to the next connected player, and the lobby seat goes.
+  room.setConnected(host.id, false);
+  t.mock.timers.tick(119000);
+  assert.strictEqual(room.hostId, host.id);
+  t.mock.timers.tick(2000);
+  assert.strictEqual(room.hostId, bob.id);
+  assert.ok(!room.players.has(host.id));
+
+  // Leaving on purpose hands the role over at once.
+  room.removePlayer(bob.id);
+  assert.strictEqual(room.hostId, cara.id);
+  room.destroy();
+});
+
+test('refreshing the packs mid-game deals in cards added since the start, once', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('RFSH', 'en', () => {});
+  const host = room.addPlayer('Host');
+  const p2 = room.addPlayer('P2');
+  room.addPlayer('P3');
+  room.updateSettings(host.id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(host.id);
+  assert.deepStrictEqual(room.refreshDecks(host.id), { black: 0, white: 0 }, 'nothing new yet');
+  assert.throws(() => room.refreshDecks(p2.id), /not_host/);
+
+  // Cards added to the room's packs after the start (stands in for a Workshop or community card).
+  const before = room.library.deckCards();
+  const inHand = room.players.get(p2.id).hand[0];
+  room.library.deckCards = () => ({
+    black: [...before.black, { key: 'late|b|1', text: 'Added later: _', pick: 1 }],
+    white: [...before.white, { key: 'late|w|1', text: 'A late answer.' }, { key: 'late|w|2', text: inHand.text.toUpperCase() }],
+  });
+  assert.deepStrictEqual(room.refreshDecks(host.id), { black: 1, white: 1 }, 'a card already in a hand is skipped');
+  assert.ok(room.blackDeck.draw.some((c) => c.text === 'Added later: _'));
+  assert.ok(room.whiteDeck.draw.some((c) => c.text === 'A late answer.'));
+  assert.deepStrictEqual(room.refreshDecks(host.id), { black: 0, white: 0 }, 'not added twice');
+  room.destroy();
+});
+
+test('public games: listed on the home screen, joinable without typing a code', async () => {
+  const [host, guest, browser] = [client(), client(), client()];
+  const room = await host.call('room:create', { name: 'Opener', lang: 'fr' });
+  await until(() => host.state);
+  const listed = async () => (await browser.call('rooms:public')).rooms.find((r) => r.code === room.code);
+  assert.strictEqual(await listed(), undefined, 'private by default');
+
+  assert.ok((await guest.call('room:join', { code: room.code, name: 'Second' })).ok);
+  assert.strictEqual((await guest.call('room:public', { on: true })).error, 'not_host');
+  assert.ok((await host.call('room:public', { on: true })).ok);
+  await until(() => host.state.settings.public === true);
+  assert.deepStrictEqual(await listed(), { code: room.code, lang: 'fr', phase: 'lobby', round: 0, host: 'Opener', players: 2, max: 10 });
+
+  // Joining from the list is a normal join with the listed code.
+  assert.ok((await browser.call('room:join', { code: (await listed()).code, name: 'Third' })).ok);
+  assert.strictEqual((await listed()).players, 3);
+
+  // The host's player limit: a full room refuses joins and leaves the list.
+  assert.ok((await host.call('settings:update', { ...host.state.settings, maxPlayers: 3 })).ok);
+  assert.strictEqual(await listed(), undefined, 'full rooms are not listed');
+  assert.strictEqual((await client().call('room:join', { code: room.code, name: 'Fourth' })).error, 'room_full');
+  assert.ok((await host.call('settings:update', { ...host.state.settings, maxPlayers: 99 })).ok);
+  await until(() => host.state.settings.maxPlayers === 16);
+  assert.strictEqual((await listed()).max, 16, 'clamped to 16');
+
+  // Settings changes keep it public; the host can make it private again, even mid-game.
+  assert.ok((await host.call('settings:update', { ...host.state.settings, packs: ['en-base'], blanks: 0 })).ok);
+  assert.ok(await listed());
+  assert.ok((await host.call('game:start')).ok);
+  assert.strictEqual((await listed())?.phase, 'playing');
+  assert.ok((await host.call('room:public', { on: false })).ok);
+  assert.strictEqual(await listed(), undefined);
+});
+
+test('card manager: copy, move, remove and edit cards across packs', async () => {
+  const me = { 'content-type': 'application/json', 'x-device-id': 'device-manager-1' };
+  const other = { 'content-type': 'application/json', 'x-device-id': 'device-manager-2' };
+  const call = (method, url, body, headers = me) => fetch(`${URL}${url}`, { method, headers, body: body && JSON.stringify(body) });
+  const json = async (...a) => (await call(...a)).json();
+  const a = await json('POST', '/api/custom-packs', { name: 'Keep', lang: 'en' });
+  const b = await json('POST', '/api/custom-packs', { name: 'Best of', lang: 'en' });
+  for (const text of ['Alpha.', 'Beta.', 'Gamma.']) await call('POST', `/api/custom-packs/${a.id}/cards`, { type: 'white', text });
+  await call('POST', `/api/custom-packs/${b.id}/cards`, { type: 'white', text: 'beta.' });
+  const cardsOf = async (id) => (await json('GET', `/api/packs/${id}`)).cards;
+  const idOf = async (id, text) => (await cardsOf(id)).find((c) => c.text === text).id;
+
+  // Move two cards; the one already in the target is skipped but still leaves the source.
+  const moved = await json('POST', '/api/custom-packs/transfer', { from: a.id, to: b.id, cardIds: [await idOf(a.id, 'Alpha.'), await idOf(a.id, 'Beta.')], move: true });
+  assert.deepStrictEqual([moved.added, moved.skipped, moved.moved, moved.source.white, moved.target.white], [1, 1, 2, 1, 2]);
+  assert.deepStrictEqual((await cardsOf(a.id)).map((c) => c.text), ['Gamma.']);
+
+  // Copy from a built-in pack (question prompts included); moving out of it is refused.
+  const base = await cardsOf('en-base');
+  const question = base.find((c) => c.type === 'black' && !c.text.includes('_'));
+  const copied = await json('POST', '/api/custom-packs/transfer', { from: 'en-base', to: a.id, cardIds: [question.id, base[500].id] });
+  assert.strictEqual(copied.added, 2);
+  assert.strictEqual((await call('POST', '/api/custom-packs/transfer', { from: 'en-base', to: a.id, cardIds: [question.id], move: true })).status, 403);
+  // Only into your own pack, and only your own pack's cards can be moved.
+  assert.strictEqual((await call('POST', '/api/custom-packs/transfer', { from: a.id, to: b.id, cardIds: [] }, other)).status, 403);
+
+  // Edit a card (Workshop rules: black cards need a blank, no duplicates).
+  const gamma = await idOf(a.id, 'Gamma.');
+  assert.strictEqual((await json('PATCH', `/api/custom-packs/${a.id}/cards/${gamma}`, { text: 'Gamma ray.' })).text, 'Gamma ray.');
+  const qid = await idOf(a.id, question.text);
+  assert.strictEqual((await json('PATCH', `/api/custom-packs/${a.id}/cards/${qid}`, { text: 'Still no blank?' })).error, 'needs_blank');
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${a.id}/cards/${gamma}`, { text: 'x' }, other)).status, 403);
+
+  // Remove several at once.
+  const all = (await cardsOf(a.id)).map((c) => c.id);
+  const removed = await json('POST', `/api/custom-packs/${a.id}/cards/remove`, { cardIds: all.slice(0, 2) });
+  assert.deepStrictEqual([removed.removed, removed.pack.black + removed.pack.white], [2, all.length - 2]);
 });
 
 test('room music style: host picks it, everyone gets it, it can change mid-game', async () => {

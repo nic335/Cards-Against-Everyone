@@ -5,10 +5,12 @@ const { RoomLibrary } = require('./library');
 const RANDO_ID = 'rando';
 // Music styles a room can pick (the tracks for each live in public/js/audio.js).
 const MUSIC_STYLES = ['classic', 'lounge', 'arcade', 'chill', 'silly', 'edm', 'vibes'];
-const MAX_PLAYERS = 16;
+const MAX_PLAYERS = 16; // the most a room allows; the host picks the room's limit (settings.maxPlayers)
 const ROUND_END_DELAY = 8000;
 const CZAR_GRACE = 25000;
-const LOBBY_DROP_DELAY = 60000;
+// How long a player who dropped out (closed the app, lost signal) keeps their lobby seat and,
+// for the host, the host role, before the room moves on without them.
+const RECONNECT_GRACE = 120000;
 const SIM_NAMES = ['Bender', 'Marvin', 'HAL', 'Wall-E', 'Gizmo', 'Data', 'Clippy', 'R2', 'Robocop', 'Optimus', 'Siri-ously', 'Tamagotchi'];
 
 const shuffle = (arr) => {
@@ -53,6 +55,8 @@ class Room {
       redraw: true,
       cardEditing: false,
       musicStyle: 'classic',
+      maxPlayers: 10,
+      public: false, // listed under "Open games" on the home screen
     };
     this.library = new RoomLibrary(this, GameError);
     this.lastActive = Date.now();
@@ -84,7 +88,7 @@ class Room {
   addPlayer(name) {
     name = String(name || '').replace(/\s+/g, ' ').trim().slice(0, 20);
     if (!name) throw new GameError('name_required');
-    if ([...this.players.values()].filter((p) => !p.isBot).length >= MAX_PLAYERS) throw new GameError('room_full');
+    if ([...this.players.values()].filter((p) => !p.isBot).length >= this.settings.maxPlayers) throw new GameError('room_full');
     if ([...this.players.values()].some((p) => p.name.toLowerCase() === name.toLowerCase())) throw new GameError('name_taken');
     const p = {
       id: crypto.randomUUID(), token: crypto.randomBytes(18).toString('base64url'), name,
@@ -143,9 +147,16 @@ class Room {
     clearTimeout(this.timers[`drop-${playerId}`]);
     if (!connected) {
       if (this.phase === 'lobby') {
-        this.timers[`drop-${playerId}`] = setTimeout(() => { if (!p.connected) this.removePlayer(playerId); }, LOBBY_DROP_DELAY);
+        this.timers[`drop-${playerId}`] = setTimeout(() => { if (!p.connected) this.removePlayer(playerId); }, RECONNECT_GRACE);
       }
-      if (playerId === this.hostId) this.reassignHost();
+      // The host keeps the role while they may come back; after the grace period it moves on.
+      if (playerId === this.hostId) {
+        clearTimeout(this.timers.host);
+        this.timers.host = setTimeout(() => {
+          delete this.timers.host;
+          if (!this.players.get(this.hostId)?.connected) { this.reassignHost(); this.onChange(this); }
+        }, RECONNECT_GRACE);
+      }
       if (playerId === this.czarId && (this.phase === 'playing' || this.phase === 'judging')) {
         clearTimeout(this.timers.czar);
         this.timers.czar = setTimeout(() => {
@@ -155,7 +166,9 @@ class Room {
       }
     } else {
       if (playerId === this.czarId) clearTimeout(this.timers.czar);
-      if (!this.players.get(this.hostId)?.connected) this.hostId = playerId;
+      if (playerId === this.hostId) { clearTimeout(this.timers.host); delete this.timers.host; }
+      // Nobody else takes the role while a dropped host's grace period runs.
+      else if (!this.timers.host && !this.players.get(this.hostId)?.connected) this.hostId = playerId;
     }
     this.checkAllSubmitted();
     this.touch();
@@ -176,7 +189,7 @@ class Room {
     this.library.leave(playerId);
     this.players.delete(playerId);
     this.order = this.order.filter((id) => id !== playerId);
-    if (this.hostId === playerId) { this.hostId = null; this.reassignHost(); }
+    if (this.hostId === playerId) { clearTimeout(this.timers.host); delete this.timers.host; this.hostId = null; this.reassignHost(); }
     const humansLeft = [...this.players.values()].filter((x) => !x.isBot).length;
     if (['playing', 'judging', 'roundEnd'].includes(this.phase) && (this.activePlayers().length < 3 || humansLeft < 2)) {
       this.endGame(null);
@@ -207,14 +220,34 @@ class Room {
       scoreToWin: clampInt(s.scoreToWin, 1, 30, this.settings.scoreToWin),
       handSize: clampInt(s.handSize, 5, 12, this.settings.handSize),
       blanks: clampInt(s.blanks, 0, 50, this.settings.blanks),
+      // Lowering it never removes anyone; it only stops new joins.
+      maxPlayers: clampInt(s.maxPlayers, 3, MAX_PLAYERS, this.settings.maxPlayers),
       rando: s.rando === undefined ? this.settings.rando : !!s.rando,
       redraw: s.redraw === undefined ? this.settings.redraw : !!s.redraw,
       cardEditing: s.cardEditing === undefined ? this.settings.cardEditing : !!s.cardEditing,
       musicStyle: MUSIC_STYLES.includes(s.musicStyle) ? s.musicStyle : this.settings.musicStyle,
+      public: this.settings.public, // changed with setPublic, at any time
     };
     if (!this.settings.cardEditing) for (const pid of [...this.library.presence.keys()]) this.library.leave(pid);
     if (typeof s.lang === 'string' && cards.LANGS.includes(s.lang)) this.lang = s.lang;
     this.touch();
+  }
+
+  // A public room is listed on the home screen so anyone can join without the code.
+  // Like the music, it can change at any time (to fill seats mid-game).
+  setPublic(by, on) {
+    this.requireHost(by);
+    this.settings = { ...this.settings, public: !!on };
+    this.touch();
+  }
+
+  // What the home screen's "Open games" list shows about a public room.
+  publicSummary() {
+    const seated = [...this.players.values()].filter((p) => !p.isBot);
+    return {
+      code: this.code, lang: this.lang, phase: this.phase, round: this.round,
+      host: this.players.get(this.hostId)?.name || null, players: seated.length, max: this.settings.maxPlayers,
+    };
   }
 
   // The room's music can change at any time (unlike the other settings, which lock once the game starts).
@@ -500,6 +533,38 @@ class Room {
 
   touch() { this.lastActive = Date.now(); }
 
+  // Packs are read when a game starts. This adds the cards added to the room's packs since then
+  // (custom packs, community cards) to the draw piles, shuffled in. Cards already in the game,
+  // whether in a pile, a hand, on the table or in play, are skipped, by key and by text.
+  refreshDecks(by) {
+    this.requireHost(by);
+    if (!this.blackDeck || this.phase === 'lobby') return { black: 0, white: 0 };
+    const { black, white } = this.library.deckCards();
+    const inHands = [...this.players.values()].flatMap((p) => p.hand || []);
+    const onTable = this.submissions.flatMap((s) => s.cards || []);
+    const add = (deck, cards, alsoInGame) => {
+      const keys = new Set();
+      const texts = new Set();
+      for (const c of [...deck.draw, ...deck.discard, ...alsoInGame]) {
+        if (c?.key) keys.add(c.key);
+        if (c?.text) texts.add(c.text.toLowerCase());
+      }
+      let added = 0;
+      for (const c of cards) {
+        const text = c.text.toLowerCase();
+        if (keys.has(c.key) || texts.has(text)) continue;
+        keys.add(c.key);
+        texts.add(text);
+        deck.draw.splice(crypto.randomInt(deck.draw.length + 1), 0, { ...c });
+        added++;
+      }
+      return added;
+    };
+    const result = { black: add(this.blackDeck, black, [this.black]), white: add(this.whiteDeck, white, [...inHands, ...onTable]) };
+    this.touch();
+    return result;
+  }
+
   destroy() { Object.values(this.timers).forEach(clearTimeout); }
 
   // Everything about this room for the admin dashboard (never sent to players).
@@ -597,6 +662,16 @@ class RoomManager {
   }
 
   get(code) { return this.rooms.get(String(code || '').toUpperCase().trim()); }
+
+  // Public rooms with someone in them: lobbies first, then the fullest.
+  listPublic() {
+    return [...this.rooms.values()]
+      .filter((r) => r.settings.public && [...r.players.values()].some((p) => p.connected && !p.isBot))
+      .map((r) => r.publicSummary())
+      .filter((r) => r.players < r.max)
+      .sort((a, b) => (a.phase === 'lobby' ? 0 : 1) - (b.phase === 'lobby' ? 0 : 1) || b.players - a.players)
+      .slice(0, 50);
+  }
 
   cleanup() {
     const now = Date.now();

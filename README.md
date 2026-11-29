@@ -45,26 +45,29 @@ It runs as one small Node.js server that you host yourself: on your computer for
 ## Features
 
 **Playing**
-- Real-time multiplayer for 3 to 16 players, each on their own phone, with a 4-letter room code or an invite link
+- Real-time multiplayer for 3 to 16 players, each on their own phone, with a 4-letter room code, an invite link, or one tap from **Open games** (public games listed on the home screen)
 - The Czar flips the played cards one by one, and everyone sees each answer fill in the blank on their own black card as it is revealed
 - Pick 2 and Pick 3 prompts; blank cards you write on yourself
 - A drumroll before the winner is revealed, then confetti, a crown, and a snarky one-liner
 - A scoreboard, and a podium with the round's best moments at the end
-- Rejoin automatically after closing the tab or losing the connection
+- Rejoin automatically after closing the tab or losing the connection; lost your session? Join again with the same name and get your seat back. A second tab never steals your game
+- Every black card comes up once before any repeats, even over several games in the same room
 
-**House rules**: Rando Cardrissian (a bot that plays random cards), Rebooting the Universe (trade a point for a new hand), blank cards, points to win and hand size
+**House rules**: Rando Cardrissian (a bot that plays random cards), Rebooting the Universe (trade a point for a new hand), blank cards, points to win, hand size, player limit, and public or private
 
-**The TV screen**: a 16:9 board for a TV or a Discord screen share, with the room code, live scoreboard, card reveals and music
+**The TV screen**: a 16:9 board for a TV or a Discord screen share, with the room code, live scoreboard, card reveals and music. It scales to any screen and any number of players, and it can be cast to a Chromecast
 
 **Making cards**
 - **Card Library**: browse every card in the game, fix or remove cards and write new ones *together, live*, seeing who is looking at or editing what
 - **Card Workshop**: write cards that everyone can use, like other people's cards, and pick the "Community Cards" pack in any game
+- **Custom packs**: make your own packs, copy and move cards between packs (including from the built-in ones), edit them, and export or import them as files
 
 **Everything else**
 - 16 official English packs plus original French and Québécois packs (about 4,800 cards)
 - English and French interface
 - Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes), with two songs per part that take turns. The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
-- Built for phones: big touch targets, swipeable hand, and "add to home screen" support
+- Built for phones: big touch targets, swipeable hand, and "add to home screen" support. On a computer the lobby spreads over two or three columns and grows with the window
+- Safe to put online: outside visitors can be asked for a site password and a Card Workshop code, while people on your network never are ([details](#access-from-outside-your-network))
 
 ---
 
@@ -74,6 +77,8 @@ It runs as one small Node.js server that you host yourself: on your computer for
 
 One person opens the game, types a name and taps **Create a game**. They get a 4-letter **room code** and an **Invite friends** button that shares a link. Everyone else opens the link, or enters the code and taps **Join**.
 
+If the host turns on **Public game**, the room is also listed under **Open games** on the home screen, so anyone can join with one tap, without the code.
+
 <p align="center">
   <img src="docs/screenshots/home.webp" alt="Home screen with name, create and join" width="240">
   <img src="docs/screenshots/lobby.webp" alt="Lobby with room code and players" width="240">
@@ -81,6 +86,8 @@ One person opens the game, types a name and taps **Create a game**. They get a 4
 </p>
 
 The person who created the room is the **host**. In the lobby the host picks the card packs and house rules, then taps **Start game**. You need at least 3 players; Rando the bot counts as one.
+
+On a computer the lobby uses the whole window: room code and players on the left with **Start game** under them, then the settings, then the card packs, each column scrolling on its own if it's long. It scales up on big monitors (or a zoomed-out browser); on narrower windows it becomes two columns, and on phones one.
 
 ### 2. Play your funniest card
 
@@ -122,12 +129,17 @@ The first player to reach the target score (7 by default) wins the game. The gam
 
 **Blank cards.** The deck contains a few blank cards (5 by default). When you play one, you write your own answer on it.
 
+**No repeats.** Each black card comes up once before any comes back, even across several games in the same room ("Play again"). Prompts that appear in two packs only count once.
+
 **If someone is slow or leaves**
 - Once at least 2 players have played, the host can tap **Skip the slowpokes** to start judging without the others.
 - If the Czar disconnects, the game waits 25 seconds for them to come back, then cancels the round and moves on.
-- If the host leaves, another player automatically becomes host.
-- The host can remove a player from the lobby.
+- If the host's connection drops, they stay host for 2 minutes so they can come back; after that, another player becomes host. A host who taps **Leave** hands it over at once.
+- A player who drops out of the lobby keeps their seat for 2 minutes. During a game, the seat waits for them.
+- The host can remove a player from the lobby, or from the scores during a game.
 - Closing the tab is fine: opening the game again on the same phone puts you back in your seat with your hand and score.
+- Lost your session (another browser, cleared data)? Join the room again **with the same name** and you get your seat, hand and score back. This only works while that player is disconnected, so nobody can take a connected player's place.
+- Opening the game in a second tab (to look at the Card Workshop, say) doesn't take over your game; it offers **Play here instead** if you want to switch.
 
 ## House rules and settings
 
@@ -137,9 +149,11 @@ All settings are chosen by the host in the lobby and locked once the game starts
 |---|---|---|
 | **Points to win** | 7 (1–30) | First player to this score wins. |
 | **Cards in hand** | 10 (5–12) | How many white cards each player holds. |
+| **Max players** | 10 (3–16) | Nobody else can join once the room has this many players. Lowering it never removes anyone. |
 | **Blank cards in deck** | 5 (0–50) | Write-in cards mixed into the white deck. |
 | **Rando Cardrissian** | Off | A bot that plays a random card every round. If Rando wins the game, everyone goes home in shame. |
 | **Rebooting the Universe** | On | Spend 1 point to throw away your hand and draw a new one. |
+| **Public game** | Off | Lists the game under **Open games** on the home screen, so anyone can join with one tap instead of typing the code. Full games aren't listed. The host can switch it at any time, even mid-game. |
 | **Card editing** | Off | Opens the shared, live [Card Library](#card-library-edit-cards-together-live) for this room. |
 | **Room music** | Classic | The music style every phone and the TV play. The host can also change it mid-game from the Sound menu. Each player can opt out and pick their own style under **My music**. |
 | **Card packs** | Base Set + Community | Any mix of the [packs](#card-packs) below. |
@@ -154,7 +168,8 @@ It keeps the room watching between turns:
 - **A seat for every player** with a little fan of face-down cards that reacts live to what they do on their phone: the cards shuffle while they flick through their hand, rise and glow when they pick one, show a pencil while they write a blank card, and turn into a ✓ once they've played. Only the *activity* is shown, never the cards themselves.
 - **The Card Czar spotlight** with a crown, plus a big "Round 3 · Maya is the Card Czar" intro at the start of each round.
 - **"Waiting on Alex…"** when only one or two players are left, and an **"All cards are in!"** splash before judging.
-- **No spoilers:** as the Czar reveals cards, each answer shows on the TV, but the card the Czar is leaning towards stays secret until they pick the winner.
+- **No spoilers:** as the Czar reveals cards, each answer shows on the TV, but the card the Czar is leaning towards stays secret until they pick the winner, and the scoreboard waits for the drumroll.
+- **Fits any screen:** every part of the board (black card, seats, played cards, scoreboard, podium) measures its space and scales to fit, for any window size or shape and any number of players up to 16. The played cards are sized and arranged in columns so every submission is visible at once, with the black card and the Czar beside them.
 
 The TV always plays the room's music style (set by the host) and shows what's playing in its header, e.g. "♪ Lounge Jazz · Bossa Antigua". When a TV screen is connected, the music moves to the TV so phones stay quiet (each phone can turn its own music back **On** in its sound settings).
 
@@ -222,7 +237,7 @@ From the home screen (or **Add a card** in the lobby), anyone can write black or
   <img src="docs/screenshots/workshop.webp" alt="Card Workshop: writing a community card with a live preview" width="240">
 </p>
 
-Tips: use `_` for each blank (up to 3). A black card with no blank is read as a question. Cards are up to 160 characters.
+Tips: use `_` for each blank. Black cards written in the Workshop need at least 1 and at most 3. Cards are up to 160 characters.
 
 ### Custom packs
 
@@ -230,7 +245,8 @@ Keep your own cards together in a pack, then pick it in the lobby like any other
 
 - **Make a pack** with **New pack** under **My packs**, or pick **+ New pack…** in **Save to**.
 - **Add cards** by choosing the pack in **Save to** before saving a card, or with **+ Pack** on any community card.
-- **Open a pack** to see its cards, remove one (×), rename it or delete it.
+- **Open a pack** to manage its cards: search and filter them, tap one of yours to edit it, or remove it (×). Rename or delete the pack.
+- **Move cards between packs**: tap **Select**, pick cards (or **Select all**), then **Copy to…** one of your packs, **Move to…** another of your packs, or **Remove** them. Copying works from any pack (built-in, community or someone else's), so you can collect your favorite cards into one pack. Cards already in the target pack are skipped.
 - **Export** downloads any pack (yours, someone else's or a built-in one) as a `.json` file in the same layout as `data/packs/*.json`. **Import** turns such a file into a new pack of yours; cards that are empty, too long or repeated are skipped. **Copy to my packs** does both in one step.
 
 Every custom pack can be picked by everyone on the server, but only the browser that made it can change it (like community cards). Exporting it is the way to keep a copy. Packs are saved in `$DATA_DIR/custom-packs.json`.
@@ -263,8 +279,11 @@ How the server tells them apart: a connection is **LAN** when it comes from a pr
 | Pack Québécois (original, adults only: joual, poutine, hiver, Bye Bye, memes d'ici, and a lot of cochonneries) | FR | 100 | 500 |
 | qc2-M (original, adults only and much rougher: gore, cul, humour noir, mèmes viraux, clichés sur Montréal, Laval et les régions, fiascos et scandales du Québec) | FR | 100 | 325 |
 | Community Cards / Cartes de la communauté | EN / FR | grows as players write cards | |
+| Custom packs | EN / FR | made by players in the [Card Workshop](#custom-packs) | |
 
 The official packs come from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) and can be re-imported with `npm run import-packs`.
+
+**Cards added while you play.** A game reads its packs when it starts. To bring in cards added since then (new community cards, or cards added to a custom pack), the host taps **↻ Refresh card packs** in the scores sheet (the score button, top right); the new cards are shuffled into the deck, and cards already in the game are skipped. In the lobby, the same button next to **Card packs** updates the list and its counts.
 
 ---
 
@@ -347,7 +366,7 @@ It also holds the **Access** settings: the site password and the Card Workshop c
 
 It opens freely on your LAN. From outside (including through a tunnel or reverse proxy), it asks for the `ADMIN_KEY` the server was started with; if no key is set, it stays closed to them.
 
-Games live in memory: restarting the server ends the games in progress (community cards, custom packs and access settings are kept).
+Games live in memory: restarting the server ends the games in progress (community cards, custom packs and access settings are kept). When the server is stopped (`docker stop`, Ctrl+C), it saves anything pending and exits right away.
 
 ---
 
