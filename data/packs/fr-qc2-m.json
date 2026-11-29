@@ -1,0 +1,736 @@
+{
+ "id": "fr-qc2-m",
+ "name": "qc2-M",
+ "lang": "fr",
+ "official": false,
+ "source": "Original (adults only)",
+ "black": [
+  {
+   "text": "La STM s'excuse : le métro est en retard à cause de _.",
+   "pick": 1
+  },
+  {
+   "text": "Bienvenue à Laval, où _ compte comme de la culture.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qu'on trouve au fond du canal Lachine : _.",
+   "pick": 1
+  },
+  {
+   "text": "Un vrai gars de la Rive-Sud règle ses problèmes avec _.",
+   "pick": 1
+  },
+  {
+   "text": "À Longueuil, le nouveau sport national, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "En Abitibi, une première date, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Au Saguenay, on dit bonjour en offrant _.",
+   "pick": 1
+  },
+  {
+   "text": "Les Gaspésiens survivent à l'hiver grâce à _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui se passe vraiment dans les ruelles du Plateau après minuit : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le coroner a confirmé la cause du décès : _.",
+   "pick": 1
+  },
+  {
+   "text": "La police enquête sur _ retrouvé dans un bac de recyclage.",
+   "pick": 1
+  },
+  {
+   "text": "Mon oncle a perdu trois doigts à cause de _.",
+   "pick": 1
+  },
+  {
+   "text": "Accident de Ski-Doo : les secouristes ont retrouvé _ dans un arbre.",
+   "pick": 1
+  },
+  {
+   "text": "Le guide de survie du Lac-Saint-Jean commence par : « Évitez _. »",
+   "pick": 1
+  },
+  {
+   "text": "La vraie raison pourquoi les gens de Québec viennent jamais à Montréal : _.",
+   "pick": 1
+  },
+  {
+   "text": "La vraie raison pourquoi les Montréalais vont jamais à Québec : _.",
+   "pick": 1
+  },
+  {
+   "text": "Selon Tourisme Trois-Rivières, la ville est surtout connue pour _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma tante est bannie à vie des glissades de Valcartier pour _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui sent le plus fort dans le métro en juillet : _.",
+   "pick": 1
+  },
+  {
+   "text": "Nouveau à Montréal : un nid-de-poule si profond qu'on y a trouvé _.",
+   "pick": 1
+  },
+  {
+   "text": "Le cône orange a enfin parlé. Il a dit : « _. »",
+   "pick": 1
+  },
+  {
+   "text": "Un vrai Beauceron peut réparer n'importe quoi avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Pourquoi mon voisin de Repentigny a quatre pick-ups dans sa cour ? _.",
+   "pick": 1
+  },
+  {
+   "text": "Le gars de Brossard en BMW m'a coupé pour aller à _.",
+   "pick": 1
+  },
+  {
+   "text": "Le Vieux-Port l'été, c'est surtout _.",
+   "pick": 1
+  },
+  {
+   "text": "La première chose que tu vois en sortant du métro Berri-UQAM : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le pire souvenir du party de bureau : _ dans la photocopieuse.",
+   "pick": 1
+  },
+  {
+   "text": "Le nouveau fetish à la mode sur le Plateau : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon kink le plus québécois : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce soir, à la cabane à sucre, ça va finir en _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce que ma blonde fait avec le sirop d'érable quand je suis pas là : _.",
+   "pick": 1
+  },
+  {
+   "text": "Pour pimenter notre couple, on a essayé _ dans le Ski-Doo.",
+   "pick": 1
+  },
+  {
+   "text": "Le Kama-sutra québécois, chapitre un : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon ex m'a laissé un petit souvenir : _.",
+   "pick": 1
+  },
+  {
+   "text": "Au bar de danseuses de la 117, le spécial du mardi, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Dans le spa d'OD, ils ont retrouvé _.",
+   "pick": 1
+  },
+  {
+   "text": "Le danseur nu de l'enterrement de vie de fille avait _.",
+   "pick": 1
+  },
+  {
+   "text": "Pourquoi je suis banni du Costco de Laval ? _.",
+   "pick": 1
+  },
+  {
+   "text": "Mes funérailles vont être commanditées par _.",
+   "pick": 1
+  },
+  {
+   "text": "Le dernier souhait de grand-papa : être enterré avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Le salon funéraire offre maintenant un forfait avec _.",
+   "pick": 1
+  },
+  {
+   "text": "On a dispersé les cendres de mononcle dans _.",
+   "pick": 1
+  },
+  {
+   "text": "Le chevreuil a pas survécu. _ non plus.",
+   "pick": 1
+  },
+  {
+   "text": "Le chasseur est revenu avec un orignal et _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma mère dit que les gens de Laval sont tous _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui fait capoter les touristes français au Québec : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui fait capoter les Québécois en France : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le nouveau slogan d'Hydro-Québec : « _. On s'occupe du reste. »",
+   "pick": 1
+  },
+  {
+   "text": "Mon médecin de famille (si j'en avais un) me dirait d'arrêter _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon gars s'est fait suspendre du cégep pour _.",
+   "pick": 1
+  },
+  {
+   "text": "Les jeunes de Saint-Jérôme trippent sur _.",
+   "pick": 1
+  },
+  {
+   "text": "Le TikTok le plus viral de l'histoire de Rimouski : _.",
+   "pick": 1
+  },
+  {
+   "text": "Si tu viens des régions, tu sais que _, c'est un repas.",
+   "pick": 1
+  },
+  {
+   "text": "À la SAQ Dépôt, une madame de 70 ans achetait _.",
+   "pick": 1
+  },
+  {
+   "text": "Mononc' est encore en prison pour _.",
+   "pick": 1
+  },
+  {
+   "text": "La police de Laval a arrêté un homme pour _ au Carrefour.",
+   "pick": 1
+  },
+  {
+   "text": "Le gars en chandail du Canadien criait « _ » sur Sainte-Catherine.",
+   "pick": 1
+  },
+  {
+   "text": "Si on gagne la Coupe Stanley, on va brûler _.",
+   "pick": 1
+  },
+  {
+   "text": "Le Canadien a enfin trouvé le secret pour gagner : _.",
+   "pick": 1
+  },
+  {
+   "text": "Rien ne dit « Bonne Fête nationale » comme _.",
+   "pick": 1
+  },
+  {
+   "text": "Rien ne dit « Joyeux Noël » à Laval comme _.",
+   "pick": 1
+  },
+  {
+   "text": "Le party de la Saint-Jean a dégénéré quand quelqu'un a sorti _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce que j'ai attrapé au Festival western de Saint-Tite : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma dernière vidéo virale : moi, saoul, avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Le prochain mème québécois qui va faire le tour du monde : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui arrive quand tu laisses ton chum tout seul au Canadian Tire : _.",
+   "pick": 1
+  },
+  {
+   "text": "La recette secrète de la poutine de la cantine de Saint-Hyacinthe : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon chalet sent encore _.",
+   "pick": 1
+  },
+  {
+   "text": "Les ratons laveurs de Montréal ont pris le contrôle de _.",
+   "pick": 1
+  },
+  {
+   "text": "Les écureuils du mont Royal sont rendus accros à _.",
+   "pick": 1
+  },
+  {
+   "text": "Le Bonhomme Carnaval s'est fait pogner avec _.",
+   "pick": 1
+  },
+  {
+   "text": "La vraie raison pourquoi le Stade olympique a coûté si cher : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le REM va enfin desservir _.",
+   "pick": 1
+  },
+  {
+   "text": "Une journée normale sur la ligne orange : un violoneux, un gars qui crie et _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui reste du 3 ½ après le 1er juillet : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le nouveau parfum de Vidéotron : _.",
+   "pick": 1
+  },
+  {
+   "text": "J'ai perdu mon permis de chasse à cause de _.",
+   "pick": 1
+  },
+  {
+   "text": "Dans le congélateur de mononcle, on a trouvé _.",
+   "pick": 1
+  },
+  {
+   "text": "Les gens de la ville pensent que les gens de région mangent _.",
+   "pick": 1
+  },
+  {
+   "text": "Le BBQ de la Fête des pères a mal viré à cause de _.",
+   "pick": 1
+  },
+  {
+   "text": "À Laval, _. À Longueuil, _.",
+   "pick": 2
+  },
+  {
+   "text": "Dans ma ruelle du Plateau, j'ai trouvé _ à côté de _.",
+   "pick": 2
+  },
+  {
+   "text": "J'ai échangé _ contre _ à un gars de Rouyn-Noranda.",
+   "pick": 2
+  },
+  {
+   "text": "_ : le meilleur remède contre _.",
+   "pick": 2
+  },
+  {
+   "text": "Mononc' a mélangé _ et _, et il est mort heureux.",
+   "pick": 2
+  },
+  {
+   "text": "Au Bye Bye cette année : un sketch sur _ et un autre sur _.",
+   "pick": 2
+  },
+  {
+   "text": "Au Saguenay, ils mangent _ avec _.",
+   "pick": 2
+  },
+  {
+   "text": "En amour comme à la chasse : _ et beaucoup de _.",
+   "pick": 2
+  },
+  {
+   "text": "Ma première fois : sur la banquette arrière, avec _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "Le coroner a trouvé _ dans l'estomac et _ dans les poches.",
+   "pick": 2
+  },
+  {
+   "text": "Pour survivre à Montréal, ça te prend _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "J'ai perdu ma virginité et _ dans le même party.",
+   "pick": 1
+  },
+  {
+   "text": "Le carambolage sur la 40 impliquait _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "Mon chum préfère _ à _. Je comprends pas.",
+   "pick": 2
+  },
+  {
+   "text": "Nouvelle attraction à Valcartier : _ dans _.",
+   "pick": 2
+  },
+  {
+   "text": "Le vrai réveillon de ma famille : _, suivi de _.",
+   "pick": 2
+  },
+  {
+   "text": "Le guide Michelin a découvert Laval : _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "Recette d'un vrai party en Gaspésie : _, _ et _.",
+   "pick": 3
+  },
+  {
+   "text": "Le trio de l'horreur : _, _ et _.",
+   "pick": 3
+  },
+  {
+   "text": "En une soirée au Casino de Montréal, j'ai perdu _, _ et _.",
+   "pick": 3
+  }
+ ],
+ "white": [
+  "Trois doigts dans la souffleuse.",
+  "Une jambe pognée dans la gratte.",
+  "Un orignal éventré sur le capot.",
+  "Un chevreuil explosé sur la 117.",
+  "Un accident de Ski-Doo filmé en GoPro.",
+  "Une main oubliée dans la scie à chaîne.",
+  "Mononcle passé dans la déchiqueteuse à branches.",
+  "Une tête de cochon à l'épluchette.",
+  "Des tripes de chevreuil dans le bain.",
+  "Le sang d'orignal sur la boîte du pick-up.",
+  "Une dent cassée sur un Jos Louis gelé.",
+  "Une langue collée sur un poteau à moins 40.",
+  "Un nez gelé qui tombe tout seul.",
+  "Un orteil perdu au camping d'hiver.",
+  "Une fracture ouverte au hockey bottine.",
+  "Une lame de patin dans le mollet.",
+  "Un clou rouillé dans le pied au chalet.",
+  "Un ongle incarné depuis 1998.",
+  "La gangrène d'un chasseur têtu.",
+  "Un mononcle embaumé avec sa casquette des Nordiques.",
+  "Une urne funéraire en forme de Ski-Doo.",
+  "Les cendres de grand-papa dans le sirop d'érable.",
+  "Un cercueil commandité par Canadian Tire.",
+  "Des funérailles avec un bar ouvert.",
+  "Une autopsie en direct à TVA.",
+  "Un congélateur plein de viande pas identifiée.",
+  "Un rat de la grosseur d'un chat dans le métro.",
+  "Un rat qui mange une poutine sur Sainte-Catherine.",
+  "Un raton laveur enragé dans la ruelle.",
+  "Une moufette écrasée depuis trois semaines.",
+  "La tête d'orignal empaillée tombée sur mononcle.",
+  "Vomir du caribou mauve.",
+  "Une diarrhée de cantine.",
+  "Un pet mouillé dans un habit de neige.",
+  "Les crottes de chien qui dégèlent au printemps.",
+  "Une crotte de chien gelée dans la botte.",
+  "Le cœur du frère André dans un pot.",
+  "Une relique dans un sac Ziploc.",
+  "Une piqûre de mouche à chevreuil infectée.",
+  "Un furoncle de camping.",
+  "Une tique de l'Estrie grosse comme un raisin.",
+  "Une sangsue au lac à l'épaule.",
+  "Un mononcle qui se coupe les ongles d'orteils au souper.",
+  "Un plat de cretons avec un cheveu dedans.",
+  "Une branlette dans un banc de neige.",
+  "Un sexe gelé.",
+  "Des boules gelées.",
+  "Une tuque utilisée comme condom.",
+  "Un condom fait avec un sac à pain.",
+  "Un 69 dans un abri Tempo.",
+  "Une baise dans une cabane à pêche.",
+  "Coucher avec quelqu'un de Laval.",
+  "Coucher avec la voisine d'en dessous.",
+  "Un trip à trois sur la Rive-Sud.",
+  "Une orgie au Festival western.",
+  "Un sugar daddy de Ville Mont-Royal.",
+  "Une MILF de Boucherville.",
+  "Un one night au Lac-Saint-Jean qui dure 40 ans.",
+  "Un match Tinder qui vit dans le sous-sol de sa mère à Terrebonne.",
+  "Un sexto plein d'emojis de feuille d'érable.",
+  "Une photo de graine en tuque.",
+  "Une danse à 10 $ qui finit par en coûter 400.",
+  "Un bar de danseuses de Laval à 14 h un mardi.",
+  "Une danseuse qui s'appelle Cindy de Granby.",
+  "Un sex toy en forme de cône orange.",
+  "Un vibrateur qui coupe en heure de pointe.",
+  "Faire l'amour en raquettes.",
+  "Une position appelée « le pont Jacques-Cartier ».",
+  "Une position appelée « le 1er juillet ».",
+  "Un orgasme en joual.",
+  "Crier « Câlisse ! » au moment de venir.",
+  "Des préliminaires de deux minutes en plein hiver.",
+  "Des bobettes de laine qui piquent.",
+  "Un sex shop sur le bord de la 20.",
+  "Un club échangiste de Sainte-Julie.",
+  "Un spa nordique en mode échangiste.",
+  "Une ITS attrapée à Saint-Tite.",
+  "La chlamydia du cégep.",
+  "Les morpions du chalet.",
+  "Un test de dépistage au CLSC.",
+  "Un condom dans le portefeuille depuis le secondaire.",
+  "Une pipe dans un char de Communauto.",
+  "Se faire pogner tout nu par la police de Laval.",
+  "Faire l'amour dans le lit des parents au chalet.",
+  "Le lit qui craque dans un 4 ½ de Rosemont.",
+  "Les voisins d'en haut qui baisent trop fort.",
+  "Un party de sous-vêtements à Rouyn.",
+  "Une poupée gonflable en ceinture fléchée.",
+  "Mononcle qui drague la serveuse du Normandin.",
+  "Une érection pendant l'hymne national au Centre Bell.",
+  "Un strip-tease en habit de neige.",
+  "Des menottes en fourrure de castor.",
+  "Un massage à l'huile d'érable.",
+  "Une nuit au motel avec un miroir au plafond.",
+  "Une première date qui finit au Sexe Shop.",
+  "La pornographie de matante : les téléromans.",
+  "Un gars qui dit « on a juste dormi ensemble ».",
+  "Le walk of shame sur Saint-Denis à 7 h.",
+  "Un 3 ½ à 2 500 $ avec des coquerelles.",
+  "Une rénoviction.",
+  "Un propriétaire qui « rénove » juste le loyer.",
+  "Les cônes orange de la rue Saint-Denis.",
+  "Un festival de plus sur Sainte-Catherine.",
+  "Un hipster du Mile End qui trouve que c'était mieux avant.",
+  "Un gars du Plateau qui a jamais vu une vache.",
+  "Un Montréalais qui pense que Laval, c'est la campagne.",
+  "Un Montréalais qui pense que Québec, c'est le Grand Nord.",
+  "Dire « le 450 » comme une insulte.",
+  "Un latte au lait d'avoine à 9 $.",
+  "Un vélo de 3 000 $ volé en quatre minutes.",
+  "La ligne orange qui sent la pisse.",
+  "La sortie des bars sur Saint-Laurent à 3 h.",
+  "Un anglophone de Westmount qui dit « Bonjour-Hi ».",
+  "Un Français du Plateau qui chiale sur le pain.",
+  "Le pont Jacques-Cartier fermé, encore.",
+  "Un party de ruelle à Hochelag.",
+  "Une file d'une heure pour un brunch.",
+  "Le smoked meat comme personnalité.",
+  "La poutine de La Banquise à 4 h du matin.",
+  "Un rat du métro avec plus d'ancienneté que le chauffeur.",
+  "Le violoneux de la station Berri.",
+  "Un écureuil du mont Royal qui te vole ton sandwich.",
+  "Le tam-tam du dimanche au mont Royal.",
+  "Un gars qui vend du pot au tam-tam depuis 1994.",
+  "Un BIXI volé, revendu, puis revolé.",
+  "Une piste cyclable en plein milieu de la rue.",
+  "Un cycliste en Lycra qui brûle tous les feux.",
+  "Le Grand Prix et ses touristes en chemise ouverte.",
+  "Les Francos sous la pluie.",
+  "Osheaga dans la boue.",
+  "Un spectacle gratuit au Quartier des spectacles.",
+  "Le Stade olympique (et sa dette).",
+  "Le toit du Stade qui se déchire encore.",
+  "Un contremaître de Turcot payé à dormir dans son pick-up.",
+  "Le REM (bientôt, promis).",
+  "Une rue fermée pour un tournage américain.",
+  "Les pancartes de stationnement à cinq étages.",
+  "Le remorquage à 3 h du matin pour le déneigement.",
+  "Un nid-de-poule avec son propre code postal.",
+  "Un gars de Laval en Civic avec des néons en dessous.",
+  "Les madames de Laval au Carrefour.",
+  "Le Carrefour Laval comme sortie romantique.",
+  "Un gars de Longueuil qui dit qu'il vient de Montréal.",
+  "Un gars de la Rive-Sud fier de son tracteur à gazon.",
+  "Un gars de Repentigny en bermuda de camouflage.",
+  "Terrebonne et ses pick-ups.",
+  "Un mariage à Saint-Jean-sur-Richelieu avec un buffet froid.",
+  "Un gars de Trois-Rivières qui sait pas pourquoi il est là.",
+  "L'odeur de l'usine de papier de Trois-Rivières.",
+  "L'odeur du fumier de Saint-Hyacinthe.",
+  "Un gars de Drummondville en Ski-Doo l'été.",
+  "Shawinigan.",
+  "Un Beauceron qui bâtit une cabane avec juste du duct tape.",
+  "Le Saguenay qui veut se séparer du Québec.",
+  "Un Saguenéen qui parle du fjord à chaque phrase.",
+  "Un Jeannois qui roule ses « r ».",
+  "La Gaspésie à 14 heures de route.",
+  "Un Gaspésien qui part à la pêche à 4 h du matin.",
+  "Les Madelinots qui parlent leur propre langue.",
+  "Rouyn-Noranda et ses mines.",
+  "Un Abitibien qui descend à Montréal une fois par 10 ans.",
+  "Val-d'Or un samedi soir.",
+  "Les maringouins mutants de la Côte-Nord.",
+  "Sept-Îles.",
+  "Un gars de Baie-Comeau qui travaille dans le Nord deux semaines sur deux.",
+  "Un camp de travail sur la Côte-Nord.",
+  "Sherbrooke et ses étudiants.",
+  "Un étudiant de l'UdeS en pyjama au Maxi.",
+  "Victoriaville.",
+  "Saint-Georges-de-Beauce un vendredi soir.",
+  "Thetford Mines.",
+  "Un gars de Lévis qui traverse jamais le pont.",
+  "Un gars de Québec qui dit « sti » à chaque phrase.",
+  "La Grande Allée un samedi soir.",
+  "Un caller de radio-poubelle de Québec.",
+  "Les Laurentides un vendredi (le trafic sur la 15).",
+  "Le pont-tunnel Louis-H.-La Fontaine fermé.",
+  "Un chalet à Saint-Donat.",
+  "Mont-Tremblant et ses touristes ontariens.",
+  "Gatineau (presque l'Ontario).",
+  "Un fonctionnaire fédéral de Gatineau.",
+  "Les gens de Granby et leur zoo.",
+  "Un gars de Saint-Eustache qui se pense de Laval.",
+  "Un Rimouskois qui parle juste du vent.",
+  "Un gars de Chicoutimi qui appelle ça encore Chicoutimi.",
+  "Le Plan Nord.",
+  "Kuujjuaq en avion à 1 800 $.",
+  "La traverse de Tadoussac à trois heures d'attente.",
+  "Une vraie tête à claques au party de famille.",
+  "Le Willi Waller 2006.",
+  "Un « mot pour Kevin » crié à des funérailles.",
+  "Le carré rouge.",
+  "Une casserole volée en pleine manif.",
+  "La PCU.",
+  "Promener son chien de 19 h 59 à 5 h du matin.",
+  "Le pain aux bananes du confinement.",
+  "Un remix de point de presse.",
+  "La pancarte « Ça va bien aller » toute délavée.",
+  "Le Bye Bye 2008.",
+  "Le Bye Bye que tout le monde haït le 1er janvier.",
+  "Un gars d'OD tatoué au nom de sa blonde de la semaine.",
+  "Le spa d'OD sous la lumière noire.",
+  "La villa d'OD.",
+  "Star Académie 2003.",
+  "Un gagnant de La Voix dont personne se souvient.",
+  "Céline qui chante sur la tour Eiffel.",
+  "Les Cowboys Fringants à 3 h du matin autour du feu.",
+  "Ricardo qui dit que c'est simple.",
+  "Une recette de Ricardo à 47 ingrédients.",
+  "Le jingle de Familiprix.",
+  "Le Dollarama qui vend maintenant à 5 $.",
+  "Tim Hortons qui augmente encore ses prix.",
+  "Le Canadien en finale en 2021.",
+  "Les émeutes après une game du Canadien.",
+  "Un char de police en feu sur Sainte-Catherine.",
+  "La crise du verglas.",
+  "La commission Charbonneau.",
+  "Une enveloppe brune.",
+  "Un convoi de camionneurs.",
+  "Un gars qui crie « Liberté ! » dans un Walmart.",
+  "Les Spotted de cégep.",
+  "Une page de confessions de cégep.",
+  "Un TikTok de mononcle qui danse.",
+  "Un live Facebook de matante saoule.",
+  "Un influenceur québécois qui vend des cours en ligne.",
+  "Un vidéo de chat en tuque.",
+  "Le mème du cône orange.",
+  "Un mème de Passe-Partout pour adultes.",
+  "Un mononcle complotiste au réveillon.",
+  "Une matante anti-vax qui vend des huiles essentielles.",
+  "Un vendeur de pick-ups qui sacre.",
+  "Mononcle qui fait sa propre bière dans le bain.",
+  "Un alambic dans le garage.",
+  "Du fort dans une bouteille de Pepsi.",
+  "Une caisse de 24 au déjeuner.",
+  "La gueule de bois du jour de l'An.",
+  "Un lendemain de Saint-Jean dans un fossé.",
+  "Se réveiller dans un banc de neige à Sainte-Foy.",
+  "Mononcle qui tombe du toit en pelletant.",
+  "Pelleter son toit en gougounes.",
+  "Un abri Tempo qui s'envole sur la 20.",
+  "Une chicane de stationnement en hiver.",
+  "Une chaise de cuisine pour garder sa place de parking.",
+  "Le voisin qui vole ta place pelletée.",
+  "Des pneus crevés par vengeance.",
+  "Une poutine à 24 $.",
+  "Du fromage en grains qui fait plus couic.",
+  "De la sauce brune en canne.",
+  "De la tête fromagée.",
+  "Du boudin.",
+  "Des grillades de lard.",
+  "Une langue de bœuf dans le vinaigre.",
+  "Des œufs dans le vinaigre au dépanneur depuis 1994.",
+  "Du baloney rose.",
+  "« Je connais un gars qui connaît un gars. »",
+  "Une job de construction « au noir ».",
+  "« Cash, pas de facture. »",
+  "Un contracteur qui disparaît avec ton dépôt.",
+  "Un permis de construction qui prend 18 mois.",
+  "Un audit de Revenu Québec.",
+  "La SAQ en grève.",
+  "Les cols bleus en pause.",
+  "Vingt-deux heures à l'urgence de Saint-Jérôme.",
+  "Un CLSC fermé la fin de semaine.",
+  "« Toé, tais-toé ! »",
+  "« Ça va faire ! »",
+  "« Envoye donc ! »",
+  "« Câlisse ton camp ! »",
+  "« Mange de la marde. »",
+  "Un concours de sacres.",
+  "Un curé qui sacre.",
+  "Une religieuse en Ski-Doo.",
+  "La croix du mont Royal qui clignote.",
+  "Un ancien curé qui ouvre une microbrasserie.",
+  "Monter les marches de l'Oratoire à genoux.",
+  "Un bingo de sous-sol d'église qui vire à la bagarre.",
+  "Un mononcle en Speedo au camping.",
+  "Une matante en camisole de Céline.",
+  "Le beau-frère qui sait tout faire, mais mal.",
+  "Une piscine hors-terre verte depuis 2017.",
+  "Un spa usagé acheté sur Marketplace.",
+  "Un divan trouvé dans la rue le 1er juillet.",
+  "Un matelas abandonné avec des taches.",
+  "Un party de fin de session qui finit à l'urgence.",
+  "Une initiation de cégep avec du foie cru.",
+  "Un chandail de loup en néon.",
+  "Un tatouage du Bonhomme Carnaval.",
+  "Un mullet de Terrebonne.",
+  "Une moustache de mononcle de 1987.",
+  "Un ostie de beau char.",
+  "Un « tsé » toutes les trois secondes.",
+  "Un mononcle qui dit « ma femme » en parlant de son Ski-Doo.",
+  "Une overdose de tire sur la neige.",
+  "Une crise cardiaque au buffet à volonté.",
+  "Mononcle qui conduit mieux saoul que sobre.",
+  "Une ligne de coke dans les toilettes du Centre Bell.",
+  "Un testament qui lègue tout au Ski-Doo.",
+  "Pleurer fort aux funérailles pour l'héritage.",
+  "Le char de mononcle qui cale dans le lac en avril, avec mononcle dedans.",
+  "Mourir étouffé par une crotte de fromage.",
+  "Le grand vol de sirop d'érable de 2012.",
+  "L'affaire des commandites.",
+  "Les compteurs d'eau de Montréal.",
+  "La poutrelle qui tient le pont Champlain.",
+  "La panne géante de 1989 causée par le soleil.",
+  "Le lancement de SAAQclic.",
+  "Le système de paie Phénix.",
+  "Une grève de la STM en pleine canicule.",
+  "Le Buttergate (le beurre trop dur).",
+  "La pénurie de papier de toilette de 2020.",
+  "L'essence à 2 $ le litre.",
+  "Le vol de données chez Desjardins.",
+  "Le bogue de l'an 2000.",
+  "La tempête du siècle de 1971.",
+  "La fermeture de Zellers.",
+  "Le retour de Zellers en pop-up.",
+  "La faillite de Sears.",
+  "Un amphithéâtre à Québec sans équipe dedans.",
+  "Les Nordiques déménagés au Colorado.",
+  "Les Expos vendus à Washington.",
+  "Le référendum perdu par une poignée de votes.",
+  "Les fusions municipales.",
+  "Les défusions municipales.",
+  "Le Stade olympique enfin payé, 30 ans plus tard.",
+  "La pénurie de main-d'œuvre au Tim Hortons."
+ ]
+}

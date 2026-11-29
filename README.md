@@ -61,7 +61,7 @@ It runs as one small Node.js server that you host yourself: on your computer for
 - **Card Workshop**: write cards that everyone can use, like other people's cards, and pick the "Community Cards" pack in any game
 
 **Everything else**
-- 16 official English packs plus original French and Québécois packs (about 4,400 cards)
+- 16 official English packs plus original French and Québécois packs (about 4,800 cards)
 - English and French interface
 - Background music for each part of the game in **7 styles** (Classic, Lounge Jazz, 8-bit Arcade, Chill, Silly Chase, EDM, Good Vibes). The host picks the room's style; any player can switch to their own. Plus sound effects and vibration (all can be turned off)
 - Built for phones: big touch targets, swipeable hand, and "add to home screen" support
@@ -225,6 +225,7 @@ Tips: use `_` for each blank (up to 3). A black card with no blank is read as a 
 | 90s Nostalgia, 2000s Nostalgia, College, Dad, Fantasy, Food, Geek, Science, Sci-Fi, World Wide Web | EN | 5–9 each | 21–26 each |
 | Pack Français (original) | FR | 56 | 180 |
 | Pack Québécois (original, adults only: joual, poutine, hiver, Bye Bye, memes d'ici, and a lot of cochonneries) | FR | 100 | 500 |
+| qc2-M (original, adults only and much rougher: gore, cul, humour noir, mèmes viraux, clichés sur Montréal, Laval et les régions, fiascos et scandales du Québec) | FR | 100 | 325 |
 | Community Cards / Cartes de la communauté | EN / FR | grows as players write cards | |
 
 The official packs come from [JSON Against Humanity](https://github.com/crhallberg/json-against-humanity) and can be re-imported with `npm run import-packs`.
