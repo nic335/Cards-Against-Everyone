@@ -1,5 +1,6 @@
 // Admin control panel: every game on this server and its status, refreshed every 2 seconds.
-// Open from the computer running the server, or anywhere else with the server's ADMIN_KEY.
+// Open from the LAN (see server/access.js), or anywhere else with the server's ADMIN_KEY.
+// The Access section (site password, Workshop code) sits outside the 2-second refresh, so typing isn't lost.
 import { $, esc, avatar, toast } from './ui.js';
 
 const REFRESH_MS = 2000;
@@ -96,7 +97,8 @@ function render() {
   const hidden = d.rooms.length - rooms.length;
   const stat = (n, label) => `<div class="adm-stat"><b>${n}</b><small>${label}</small></div>`;
   const scrollY = window.scrollY;
-  app.innerHTML = `<div class="adm">
+  shell();
+  $('#liveTop').innerHTML = `
     <div class="adm-top">
       <h1>Control panel</h1>
       <span class="adm-live ${Date.now() - ui.lastOk > REFRESH_MS * 3 ? 'off' : ''}"><i></i>${Date.now() - ui.lastOk > REFRESH_MS * 3 ? 'connection lost' : 'live'}</span>
@@ -112,10 +114,9 @@ function render() {
       <span class="on">Node ${esc(sv.node)}</span>
       <span class="${sv.production ? 'on' : ''}">${sv.production ? 'production' : 'development'}</span>
       <span class="${sv.devMode ? 'on' : ''}">dev tools ${sv.devMode ? 'available' : 'off'}</span>
-    </div>
-    ${rooms.length ? `<div class="adm-grid">${rooms.map((r) => room(r, now)).join('')}</div>`
-      : `<div class="adm-empty">No games right now.${hidden ? ` ${hidden} empty lobb${hidden === 1 ? 'y is' : 'ies are'} hidden.` : ''}</div>`}
-  </div>`;
+    </div>`;
+  $('#liveRooms').innerHTML = rooms.length ? `<div class="adm-grid">${rooms.map((r) => room(r, now)).join('')}</div>`
+    : `<div class="adm-empty">No games right now.${hidden ? ` ${hidden} empty lobb${hidden === 1 ? 'y is' : 'ies are'} hidden.` : ''}</div>`;
   window.scrollTo(0, scrollY);
   $('#idle').onchange = (e) => { ui.showIdle = e.target.checked; localStorage.setItem('cae.admin.idle', ui.showIdle ? '1' : '0'); render(); };
   app.querySelectorAll('[data-copy]').forEach((b) => {
@@ -124,6 +125,58 @@ function render() {
       try { await navigator.clipboard.writeText(url); toast('Invite link copied'); } catch { toast(url); }
     };
   });
+}
+
+// The status and the rooms are rebuilt on every refresh; the Access section between them never is,
+// so a password being typed (and the switches) stay put.
+function shell() {
+  if ($('#access')) return;
+  app.innerHTML = '<div class="adm"><div class="adm-part" id="liveTop"></div><section class="panel adm-access" id="access"></section><div id="liveRooms"></div></div>';
+  loadAccess();
+}
+
+const headers = () => ({ 'content-type': 'application/json', ...(ui.key ? { 'x-admin-key': ui.key } : {}) });
+async function loadAccess() {
+  const res = await fetch('/api/admin/access', { headers: headers(), cache: 'no-store' }).catch(() => null);
+  if (res?.ok) renderAccess(await res.json());
+}
+async function saveAccess(patch, done) {
+  const res = await fetch('/api/admin/access', { method: 'POST', headers: headers(), body: JSON.stringify(patch) }).catch(() => null);
+  const body = res ? await res.json().catch(() => ({})) : {};
+  if (!res?.ok) {
+    toast({ password_not_set: 'Set a password first.', invalid_password: 'Use 4 to 128 characters.' }[body.error] || 'Could not save', 'err');
+  } else toast(done);
+  loadAccess();
+}
+function renderAccess(a) {
+  const el = $('#access');
+  const you = `${a.you.local ? 'LAN' : 'outside'} (${esc(a.you.address)})`;
+  el.innerHTML = `<h3>Access from outside your LAN</h3>
+    <p class="muted adm-note">People on your network (this computer, the Wi-Fi, <b>http://&lt;this PC's IP&gt;:${esc(location.port || '80')}</b>) never need these.
+      Visitors through a tunnel or proxy (like Cloudflare) or straight from the internet do.
+      This browser counts as <b class="${a.you.local ? 'good' : ''}">${you}</b>.
+      ${a.trustLan ? '' : '<br><b>TRUST_LAN=off</b>: the LAN is treated as outside too.'}</p>
+    <div class="adm-access-grid">
+      <div class="adm-box">
+        <div class="setting"><div class="s-label"><b>Site password</b><small>Ask outside visitors for a password before they can play at all.</small></div>
+          <label class="switch"><input type="checkbox" id="pwOn" ${a.password.enabled ? 'checked' : ''}><span></span></label></div>
+        <form class="row" id="pwForm"><input class="input grow" id="pw" type="password" autocomplete="new-password" minlength="4" maxlength="128"
+          placeholder="${a.password.set ? 'New password' : 'Choose a password'}" required><button class="btn small">${a.password.set ? 'Change' : 'Set'}</button></form>
+        <small class="muted">${a.password.set ? 'A password is set. Changing it signs every outside visitor out.' : 'No password set yet.'}</small>
+      </div>
+      <div class="adm-box">
+        <div class="setting"><div class="s-label"><b>Card Workshop code</b><small>Outside visitors need it to write cards, like them and manage packs.</small></div>
+          <label class="switch"><input type="checkbox" id="wsOn" ${a.workshop.enabled ? 'checked' : ''}><span></span></label></div>
+        <div class="row"><span class="adm-wscode ${a.workshop.enabled ? '' : 'off'}">${esc(a.workshop.code)}</span><span class="grow"></span>
+          <button class="btn small" id="wsCopy">Copy</button><button class="btn small" id="wsNew">New code</button></div>
+        <small class="muted">A new code stops the old one from working.</small>
+      </div>
+    </div>`;
+  $('#pwOn', el).onchange = (e) => saveAccess({ passwordEnabled: e.target.checked }, e.target.checked ? 'Password on' : 'Password off');
+  $('#pwForm', el).onsubmit = (e) => { e.preventDefault(); saveAccess({ password: $('#pw', el).value }, 'Password saved'); };
+  $('#wsOn', el).onchange = (e) => saveAccess({ workshopEnabled: e.target.checked }, e.target.checked ? 'Workshop code on' : 'Workshop open to everyone');
+  $('#wsNew', el).onclick = () => saveAccess({ newWorkshopCode: true }, 'New Workshop code');
+  $('#wsCopy', el).onclick = async () => { try { await navigator.clipboard.writeText(a.workshop.code); toast('Code copied'); } catch { toast(a.workshop.code); } };
 }
 
 async function refresh() {

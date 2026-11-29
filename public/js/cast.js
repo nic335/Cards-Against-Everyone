@@ -43,10 +43,18 @@ export function initCast() {
   document.head.appendChild(s);
 }
 
-function send() {
+// With the site password on, the Chromecast (outside the LAN, and unable to type) gets a
+// watch-only pass for this room from the server, through this phone.
+async function screenPass(code) {
+  try { return (await (await fetch(`/api/access/screen-token?code=${encodeURIComponent(code)}`)).json()).token || null; } catch { return null; }
+}
+async function send() {
   const session = ctx?.getCurrentSession();
   if (!session) return;
-  session.sendMessage(CAST_NS, { type: 'watch', code: room?.code || null, lang: room?.lang || 'en' }).catch(() => {});
+  const r = room;
+  const token = r ? await screenPass(r.code) : null;
+  if (r !== room) return; // the room changed while asking; that change sends its own message
+  session.sendMessage(CAST_NS, { type: 'watch', code: r?.code || null, lang: r?.lang || 'en', token }).catch(() => {});
 }
 
 // Tells the TV which room to show (null to go back to its waiting screen). Cheap to call on every render.

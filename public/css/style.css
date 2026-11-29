@@ -246,6 +246,9 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .waiting-dots::after { content: ''; animation: dots 1.4s steps(4) infinite; }
 @keyframes dots { 0% { content: ''; } 25% { content: '.'; } 50% { content: '..'; } 75% { content: '...'; } }
 
+.panel.bumped { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; border-color: var(--accent); }
+.panel.bumped small { font-size: 13px; line-height: 1.4; margin-bottom: 6px; }
+
 /* ---------- game ---------- */
 .game { padding-bottom: 0; gap: 10px; }
 /* The hand runs the full width of the window; the top bar and the table stay at the usual width. */
@@ -402,6 +405,29 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 @keyframes sent { 60% { transform: translateY(-30px) rotate(-4deg) scale(1.05); } to { transform: translateY(40vh) scale(.3) rotate(20deg); opacity: 0; } }
 .hint { font-size: 12.5px; color: var(--muted); margin: 4px 2px 0; }
 .charcount { font-size: 12px; color: var(--muted); text-align: right; margin-top: 4px; font-variant-numeric: tabular-nums; }
+/* Workshop: access code, destination, custom packs */
+.ws-gate, .ws-packs { display: flex; flex-direction: column; gap: 10px; }
+.ws-gate { margin-top: 8px; border-color: var(--accent); }
+.ws-gate small { font-size: 13px; line-height: 1.4; }
+.ws-packs { margin-top: 18px; }
+.ws-packs h3 { margin: 0; }
+.ws-dest .select { max-width: none; width: 100%; }
+.ws-pack-list { display: flex; flex-direction: column; gap: 6px; }
+.ws-pack { text-align: left; border: 1px solid var(--line); background: var(--bg2); color: var(--text); border-radius: 12px; padding: 10px 12px; cursor: pointer; font: inherit; }
+.ws-pack b { display: block; font-weight: 800; }
+.ws-pack small { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+.ws-empty { margin: 0; font-size: 13px; line-height: 1.4; }
+.pack-sheet { display: flex; flex-direction: column; gap: 8px; }
+.pack-sheet h3 { margin: 0; }
+.ps-actions { flex-wrap: wrap; }
+.ps-cards { display: flex; flex-direction: column; gap: 6px; max-height: 50dvh; overflow-y: auto; margin-top: 6px; }
+.ps-card { display: flex; align-items: flex-start; gap: 8px; padding: 8px 10px; border-radius: 10px; font-weight: 700; font-size: 14px; line-height: 1.35; background: #fff; color: #111; }
+.ps-card.black { background: #000; color: #fff; border: 1px solid #2b2b31; }
+.ps-card span { flex: 1; }
+.ps-card button { border: 0; background: transparent; color: inherit; opacity: .6; font-size: 20px; line-height: 1; cursor: pointer; padding: 0 2px; }
+.ps-card button:hover { opacity: 1; }
+.ps-browse { max-height: 60dvh; overflow-y: auto; }
+.lock .tagline b { color: var(--text); }
 .ws-list { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 14px 10px; margin-top: 12px; justify-items: center; }
 .ws-list .item { display: flex; flex-direction: column; gap: 6px; animation: dealIn .45s var(--ease) both; width: 100%; align-items: center; }
 .ws-list .card { --w: min(42vw, 180px); }
