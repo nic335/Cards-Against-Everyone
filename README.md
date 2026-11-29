@@ -169,17 +169,23 @@ The TV always plays the room's music style (set by the host) and shows what's pl
 
 ### Slideshow: a wallpaper for the TV
 
-Open **`/slideshow.html`** on a TV between games (or at a party) and it plays fake games on a loop with real cards: round intros, players browsing and changing their picks, the czar revealing answers, drumroll, winner and confetti, a podium every 4 rounds, then a "Join on your phone" title card. It plays the music too, changing style for each new game. No room or players needed. Click once to start the sound, press **F** for fullscreen.
+Open **`/slideshow.html`** on a TV between games (or at a party) and it plays fake games on a loop with real cards: round intros, players browsing and changing their picks, the czar revealing answers, drumroll, winner and confetti, a podium after each game, then a "Join on your phone" title card. It plays the music too. No room or players needed. Press **F** for fullscreen.
+
+It opens on a **setup screen** where you pick the language, the card packs, the music (one style, or shuffle for a new style each game), sound on/off, the speed and the rounds per game, then press **Start the show**. Your choices are remembered in that browser.
+
+**Copy TV link** gives a link with those settings that skips the setup screen, for a TV or a computer you leave running (one click there to allow sound). You can also write the link yourself:
 
 | Option | Example | Default |
 |---|---|---|
-| `lang` | `?lang=fr` | the browser's language |
-| `packs` | `?packs=fr-quebec` | Base Set (English) or Pack Français + Pack Québécois (French) |
-| `style` | `?style=edm` (or `shuffle`) | `shuffle` (a new style each game) |
-| `speed` | `?speed=fast`, `normal`, `slow` | `normal` |
-| `mute` | `?mute=1` | sound on |
+| `go` | `?go=1` | show the setup screen |
+| `lang` | `lang=fr` | the browser's language |
+| `packs` | `packs=fr-quebec` | Base Set (English) or Pack Français + Pack Québécois (French) |
+| `style` | `style=edm` (or `shuffle`) | `shuffle` |
+| `speed` | `speed=fast`, `normal`, `slow` | `normal` |
+| `rounds` | `rounds=3` (2 to 10) | `4` |
+| `mute` | `mute=1` | sound on |
 
-For example: `/slideshow.html?lang=fr&packs=fr-quebec&style=vibes`.
+For example: `/slideshow.html?go=1&lang=fr&packs=fr-quebec&style=vibes&rounds=3`.
 
 ## Card Library: edit cards together, live
 
