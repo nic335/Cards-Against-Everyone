@@ -946,3 +946,20 @@ test('control panel connections: each visitor with its requests, data and name',
   const outside = await fetch(`${URL}/api/admin/status`, { headers: { 'cf-connecting-ip': '203.0.113.41' } });
   assert.strictEqual(outside.status, 401, 'admin only');
 });
+
+test('control panel system monitor and address forms', async () => {
+  await until(async () => (await (await fetch(`${URL}/api/admin/status`)).json()).monitor?.now, 5000);
+  const status = await (await fetch(`${URL}/api/admin/status`, { headers: { 'cf-connecting-ip': '::ffff:203.0.113.50', 'x-admin-key': '' } })).json().catch(() => ({}));
+  const lan = await (await fetch(`${URL}/api/admin/status`)).json();
+  const m = lan.monitor;
+  assert.ok(m.info.cores >= 1 && m.info.totalMem > 0 && m.info.node.startsWith('v'));
+  for (const k of ['cpu', 'rss', 'heapUsed', 'lag', 'lagMax', 'rps', 'appIn', 'appOut', 'sockets']) assert.strictEqual(typeof m.now[k], 'number', k);
+  assert.ok(m.history.length >= 1 && m.history.length <= 150);
+  assert.ok(status.error, 'outside visitors get no monitor');
+  const { addressInfo } = require('../server/visitors');
+  assert.deepStrictEqual(addressInfo('::ffff:192.168.1.5'), { address: '192.168.1.5', family: 4, v4: '192.168.1.5', v6: '::ffff:192.168.1.5', scope: 'private network' });
+  assert.deepStrictEqual(addressInfo('::1'), { address: '::1', family: 6, v4: '127.0.0.1', v6: '::1', scope: 'this computer' });
+  assert.deepStrictEqual(addressInfo('2001:db8::5'), { address: '2001:db8::5', family: 6, v4: null, v6: '2001:db8::5', scope: 'internet' });
+  const listed = lan.connections.find((c) => c.you);
+  assert.ok(listed.family && listed.scope && listed.v6, 'connections carry both forms');
+});

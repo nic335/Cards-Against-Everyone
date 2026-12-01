@@ -7,6 +7,7 @@ const { Server } = require('socket.io');
 const cards = require('./cards');
 const access = require('./access');
 const visitors = require('./visitors');
+const monitorMod = require('./monitor');
 const { RoomManager, GameError } = require('./game');
 const { driveBots } = require('./bots');
 
@@ -359,7 +360,13 @@ app.get('/api/admin/status', (req, res) => {
     },
     rooms: list,
     connections: visitors.list(socketInfo, visitors.keyOf(who(req), req.get('user-agent'))),
+    monitor: monitor.snapshot(),
   });
+});
+// CPU, memory, traffic, network and disk for the control panel's System section (see monitor.js).
+const monitor = monitorMod.start({
+  dataDir: process.env.DATA_DIR || path.join(__dirname, '..', 'data'),
+  counters: () => ({ ...visitors.totals(), sockets: io.engine.clientsCount }),
 });
 // Who is behind a live connection: their name (in a game, or in the card manager) and where they are.
 function socketInfo(id) {
