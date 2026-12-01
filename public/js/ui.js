@@ -44,7 +44,11 @@ export function hashStr(s) {
   return Math.abs(x);
 }
 
-export function sizeClass(len) { return len > 110 ? 'xlong' : len > 70 ? 'long' : ''; }
+// Smaller text for longer cards. The last steps are for a long black card filled with long answers.
+const SIZES = ['long', 'xlong', 'xxlong', 'x3long', 'x4long'];
+export function sizeClass(len) {
+  return len > 280 ? 'x4long' : len > 200 ? 'x3long' : len > 150 ? 'xxlong' : len > 110 ? 'xlong' : len > 70 ? 'long' : '';
+}
 
 export function blackHTML(text, answers) {
   const parts = text.split(/_+/);
@@ -54,7 +58,8 @@ export function blackHTML(text, answers) {
   return parts.map((p, i) => (i === 0 ? escText(p) : `<span class="fill">${esc(clean[i - 1] ?? '')}</span>${escText(p)}`)).join('');
 }
 
-function brandHTML() { return `<span class="brand"><i></i>${esc(t('appName'))}</span>`; }
+// On a card that also shows "Pick 2" the name would be cut off, so it keeps just the logo there.
+function brandHTML(short) { return `<span class="brand"><i></i>${short ? '' : esc(t('appName'))}</span>`; }
 
 export function cardHTML({ type, text = '', pick = 1, author, answers, cls = '', inner }) {
   const len = text.length + (answers ? answers.join('').length : 0);
@@ -63,7 +68,7 @@ export function cardHTML({ type, text = '', pick = 1, author, answers, cls = '',
     ? `<span class="pick">${pick >= 3 ? `${esc(t('drawN', 2))} <b>2</b> ` : ''}${esc(t('pickN', pick).replace(/\d+/, ''))} <b>${pick}</b></span>` : '';
   return `<div class="card ${type} ${sizeClass(len)} ${cls}">
     <div class="card-text">${body}</div>
-    <div class="card-foot">${author ? `<span class="author brand">${esc(t('by'))} ${esc(author)}</span>` : brandHTML()}${pickBadge}</div>
+    <div class="card-foot">${author ? `<span class="author brand">${esc(t('by'))} ${esc(author)}</span>` : brandHTML(!!pickBadge)}${pickBadge}</div>
   </div>`;
 }
 
@@ -77,7 +82,7 @@ export function setBlackAnswers(slot, black, answers) {
   textEl.innerHTML = html;
   textEl.dataset.html = html;
   const card = $('.card', slot);
-  card.classList.remove('long', 'xlong');
+  card.classList.remove(...SIZES);
   const sc = sizeClass(black.text.length + (answers ? answers.join('').length : 0));
   if (sc) card.classList.add(sc);
 }

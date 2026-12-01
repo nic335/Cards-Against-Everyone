@@ -110,6 +110,9 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
 .card.white { background: var(--card-white); color: #111; }
 .card.long { font-size: calc(var(--w) * .078); }
 .card.xlong { font-size: calc(var(--w) * .066); }
+.card.xxlong { font-size: calc(var(--w) * .058); }
+.card.x3long { font-size: calc(var(--w) * .05); }
+.card.x4long { font-size: calc(var(--w) * .043); }
 .card .card-text { flex: 1; overflow-wrap: break-word; hyphens: auto; -webkit-hyphens: auto; }
 .card .card-foot {
   display: flex; align-items: center; gap: 6px; font-size: calc(var(--w) * .046); font-weight: 700; opacity: .9; margin-top: 6px; letter-spacing: 0;
