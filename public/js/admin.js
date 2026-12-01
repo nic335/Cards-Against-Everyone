@@ -18,7 +18,7 @@ if (params.has('pass')) {
   params.delete('pass');
   history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
 }
-const ui = { onlineOnly: localStorage.getItem('cae.admin.online') !== '0', openConn: '', showIdle: localStorage.getItem('cae.admin.idle') === '1', lastOk: 0, data: null, key: sessionStorage.getItem(KEY_STORE) || '' };
+const ui = { addrForm: localStorage.getItem('cae.admin.addr') || 'auto', onlineOnly: localStorage.getItem('cae.admin.online') !== '0', openConn: '', showIdle: localStorage.getItem('cae.admin.idle') === '1', lastOk: 0, data: null, key: sessionStorage.getItem(KEY_STORE) || '' };
 
 const ago = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -32,7 +32,13 @@ const duration = (ms) => {
   const m = Math.floor(ms / 60000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
-const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+const bytes = (n) => {
+  if (n < 1024) return `${Math.round(n)} B`;
+  const units = ['KB', 'MB', 'GB', 'TB'];
+  let i = -1;
+  do { n /= 1024; i++; } while (n >= 1024 && i < units.length - 1);
+  return `${n.toFixed(n < 10 ? 2 : 1)} ${units[i]}`;
+};
 // "Chrome · Windows" from a user agent (enough to tell devices apart, not a full parser).
 function deviceOf(ua) {
   if (!ua) return 'Unknown';
@@ -41,6 +47,70 @@ function deviceOf(ua) {
   const os = /CrKey/.test(ua) ? 'TV' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
     : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
   return os ? `${browser} · ${os}` : browser;
+}
+
+// ---------- System: CPU, memory, responsiveness, traffic, network, disk (from server/monitor.js) ----------
+const pct = (n) => (n == null ? '—' : `${n < 10 ? n.toFixed(1) : Math.round(n)}%`);
+const rate = (n) => (n == null ? '—' : `${bytes(Math.max(0, n))}/s`);
+// A small graph of the last 5 minutes (values over time, scaled to the largest or to max).
+function spark(values, max, cls = '') {
+  const v = values.map((x) => (Number.isFinite(x) ? x : 0));
+  if (v.length < 2) return '<svg class="adm-spark" viewBox="0 0 120 32"></svg>';
+  const top = Math.max(max || 0, ...v) || 1;
+  const pts = v.map((x, i) => `${((i / (v.length - 1)) * 120).toFixed(1)},${(31 - (x / top) * 29).toFixed(1)}`).join(' ');
+  return `<svg class="adm-spark ${cls}" viewBox="0 0 120 32" preserveAspectRatio="none"><polygon points="0,32 ${pts} 120,32"/><polyline points="${pts}"/></svg>`;
+}
+const bar = (used, total, cls = '') => (used != null && total ? `<div class="adm-bar ${cls}"><i style="width:${Math.min(100, (used / total) * 100).toFixed(1)}%"></i></div>` : '');
+const level = (v, warn, bad) => (v == null ? '' : v >= bad ? 'bad' : v >= warn ? 'warn' : 'good');
+function system(m) {
+  if (!m?.now) return '<h3>System</h3><p class="adm-note muted">Collecting the first numbers…</p>';
+  const { info, now, history } = m;
+  const h = (k) => history.map((s) => s[k]);
+  const cores = now.cpuLimit || info.cores;
+  const cpuShare = now.cpu / cores; // % of what the server may use
+  const tile = (cls, title, big, lines, graph) => `<div class="adm-sys ${cls}"><small>${title}</small><b>${big}</b>${lines.filter(Boolean).map((l) => `<span>${l}</span>`).join('')}${graph || ''}</div>`;
+  return `<div class="adm-conn-head"><h3>System</h3>
+      <span class="muted">${esc(info.docker ? 'Docker container' : 'Not in a container')} · ${esc(info.hostname)} · ${esc(info.platform)} · Node ${esc(info.node)} · last 5 minutes</span></div>
+    <div class="adm-sys-grid">
+      ${tile(level(cpuShare, 60, 85), 'CPU · game server', pct(cpuShare), [
+    `${pct(now.cpu)} of one core · ${now.cpuLimit ? `limit ${+now.cpuLimit.toFixed(2)} cores` : `${info.cores} cores`}`,
+    now.cpuCtr != null ? `Container ${pct(now.cpuCtr / cores)}` : '',
+    now.cpuHost != null ? `Whole machine ${pct(now.cpuHost)}` : '',
+  ], spark(h('cpu'), 100))}
+      ${tile(level(now.memCtrLimit ? now.memCtr / now.memCtrLimit * 100 : 0, 75, 90), 'Memory · game server', bytes(now.rss), [
+    `JavaScript ${bytes(now.heapUsed)} of ${bytes(now.heapTotal)}`,
+    now.memCtr != null ? `Container ${bytes(now.memCtr)}${now.memCtrLimit ? ` of ${bytes(now.memCtrLimit)}` : ' (no limit)'}${bar(now.memCtr, now.memCtrLimit)}` : '',
+    `Machine ${bytes(info.totalMem - now.freeMem)} of ${bytes(info.totalMem)} used${bar(info.totalMem - now.freeMem, info.totalMem)}`,
+  ], spark(h('rss')))}
+      ${tile(level(now.lagMax, 50, 200), 'Responsiveness', `${now.lagMax} ms`, [
+    `Slowest delay (avg ${now.lag} ms) before the server could answer. Under 50 ms feels instant.`,
+  ], spark(h('lagMax'), 50))}
+      ${tile('', 'Traffic · game', `${now.rps} req/s`, [
+    `↓ ${rate(now.appIn)} · ↑ ${rate(now.appOut)}`,
+    `${now.sockets} live connection${now.sockets === 1 ? '' : 's'}`,
+  ], spark(h('rps')))}
+      ${tile('', info.docker ? 'Network · container' : 'Network · machine', now.netIn != null ? `↓ ${rate(now.netIn)}` : '—', [
+    now.netIn != null ? `↑ ${rate(now.netOut)}` : 'Not available on this system (needs Linux).',
+  ], now.netIn != null ? spark(history.map((s) => (s.netIn || 0) + (s.netOut || 0))) : '')}
+      ${tile(info.disk ? level((1 - info.disk.free / info.disk.total) * 100, 85, 95) : '', 'Disk · saved data', info.disk ? `${bytes(info.disk.free)} free` : '—', [
+    info.disk ? `of ${bytes(info.disk.total)}${bar(info.disk.total - info.disk.free, info.disk.total)}` : 'Not available.',
+    'Cards, packs and settings are saved here.',
+  ])}
+      ${tile('', 'Machine', `${info.cores} cores`, [
+    esc(info.cpuModel),
+    `${bytes(info.totalMem)} memory · ${esc(info.arch)}`,
+    info.platform.startsWith('Windows') ? '' : `Load ${now.load.toFixed(2)} (1 min)`,
+    info.cgroup ? `Container limits read from cgroup ${info.cgroup}` : '',
+  ])}
+    </div>`;
+}
+
+// The address as chosen with the IPv4 / IPv6 switch (each address keeps its own form when the other
+// one does not exist, e.g. a real IPv6 address has no IPv4 form).
+function addressHTML(c) {
+  const shown = ui.addrForm === '4' ? c.v4 || c.address : ui.addrForm === '6' ? c.v6 || c.address : c.address;
+  const fam = shown.includes(':') ? 'IPv6' : shown.includes('.') ? 'IPv4' : '';
+  return `<code>${esc(shown)}</code>${fam ? ` <span class="adm-tag">${fam}</span>` : ''}<small>${esc(c.scope || '')}</small>`;
 }
 
 // Every visitor (address + browser): name(s), where they are now, requests and data, open connections.
@@ -54,7 +124,7 @@ function connections(list, now) {
     return `<tr class="${c.online ? '' : 'off'} ${open ? 'open' : ''}" data-conn="${esc(c.id)}">
         <td><i class="adm-dot"></i></td>
         <td class="who">${names}${c.you ? ' <span class="adm-tag you">you</span>' : ''}${c.local ? ' <span class="adm-tag">LAN</span>' : ''}</td>
-        <td><code>${esc(c.address)}</code></td>
+        <td class="addr">${addressHTML(c)}</td>
         <td>${esc(deviceOf(c.ua))}</td>
         <td>${c.where.length ? c.where.map((w) => `<span class="adm-tag where">${esc(w)}</span>`).join(' ') : '<span class="muted">—</span>'}</td>
         <td class="num"><b>${c.requests}</b><small>${c.api} API · ${c.pages} pages${c.errors ? ` · <span class="bad">${c.errors} errors</span>` : ''}</small></td>
@@ -70,6 +140,7 @@ function connections(list, now) {
   return `<div class="adm-conn-head"><h3>Connections</h3>
       <span class="muted">${online} online · ${list.length} in the last 24 h · ${sum('requests')} requests · ↓ ${bytes(sum('bytesIn'))} ↑ ${bytes(sum('bytesOut'))}</span>
       <span class="grow"></span>
+      <div class="adm-seg" id="addrForm" title="How to show addresses">${[['auto', 'As seen'], ['4', 'IPv4'], ['6', 'IPv6']].map(([v, l]) => `<button data-af="${v}" class="${ui.addrForm === v ? 'on' : ''}">${l}</button>`).join('')}</div>
       <label><input type="checkbox" id="onlineOnly" ${ui.onlineOnly ? 'checked' : ''}> Online only</label></div>
     <p class="adm-note muted">One line per address and browser. Requests count pages, files and API calls; messages are live game and card-manager updates. Click a line for details.</p>
     <div class="adm-conn-wrap"><table class="adm-conns">
@@ -222,6 +293,10 @@ function render() {
   $('#liveRooms').innerHTML = rooms.length ? `<div class="adm-grid">${rooms.map((r) => room(r, now)).join('')}</div>`
     : `<div class="adm-empty">No games right now.${hidden ? ` ${hidden} empty lobb${hidden === 1 ? 'y is' : 'ies are'} hidden.` : ''}</div>`;
   $('#liveConns').innerHTML = connections(d.connections || [], now);
+  $('#liveSys').innerHTML = system(d.monitor);
+  $('#liveConns').querySelectorAll('[data-af]').forEach((b) => {
+    b.onclick = () => { ui.addrForm = b.dataset.af; localStorage.setItem('cae.admin.addr', ui.addrForm); render(); };
+  });
   window.scrollTo(0, scrollY);
   $('#onlineOnly').onchange = (e) => { ui.onlineOnly = e.target.checked; localStorage.setItem('cae.admin.online', ui.onlineOnly ? '1' : '0'); render(); };
   $('#liveConns').querySelectorAll('[data-conn]').forEach((tr) => {
@@ -240,7 +315,7 @@ function render() {
 // so a password being typed (and the switches) stay put.
 function shell() {
   if ($('#access')) return;
-  app.innerHTML = '<div class="adm"><div class="adm-part" id="liveTop"></div><section class="panel adm-access" id="access"></section><div id="liveRooms"></div><section class="panel" id="liveConns"></section></div>';
+  app.innerHTML = '<div class="adm"><div class="adm-part" id="liveTop"></div><section class="panel" id="liveSys"></section><section class="panel adm-access" id="access"></section><div id="liveRooms"></div><section class="panel" id="liveConns"></section></div>';
   loadAccess();
 }
 
