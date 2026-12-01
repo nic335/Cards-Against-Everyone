@@ -80,14 +80,19 @@ function connections(list, now) {
 
 const blackText = (text) => esc(text).replace(/_/g, '<u>______</u>');
 
-function keyForm(configured, setup) {
+// The server's answer tells whether a password exists (configured) and whether the setup link works
+// (setup). An answer without them comes from an older server, or from something in front of it.
+const UPDATE_HINT = 'Update it on the machine that runs it (<code>git pull</code>, then <code>docker compose up -d --build</code>), then open <code>/admin.html?pass=12341234</code> again.';
+function keyForm(configured, setup, problem) {
+  let text;
+  if (problem === 'old') text = `This server is running an older version, without the first-run setup link. ${UPDATE_HINT}`;
+  else if (configured) text = 'Enter the admin password.';
+  else if (setup) text = 'No admin password yet. Open this page on the computer running the server, or once with <code>/admin.html?pass=</code> and the setup password, to choose one.';
+  else if (setup === undefined) text = `The server did not say whether it can be set up: it is running an older version, or a proxy or tunnel in front of it answered instead. If it is an older version: ${UPDATE_HINT.charAt(0).toLowerCase()}${UPDATE_HINT.slice(1)}`;
+  else text = 'Open this page on the computer running the server, or start the server with an <code>ADMIN_KEY</code> to use it from elsewhere.';
   app.innerHTML = `<div class="adm"><div class="panel adm-key">
     <h3>Control panel</h3>
-    <p class="muted" style="margin-top:-4px">${configured
-      ? 'Enter the admin password.'
-      : setup
-        ? 'No admin password yet. Open this page on the computer running the server, or once with <code>/admin.html?pass=</code> and the setup password, to choose one.'
-        : 'Open this page on the computer running the server, or start the server with an <code>ADMIN_KEY</code> to use it from elsewhere.'}</p>
+    <p class="muted" style="margin-top:-4px">${text}</p>
     ${configured ? `<form class="stack" id="kf"><input class="input" id="k" type="password" autocomplete="current-password" placeholder="Admin password" required>
       <button class="btn primary block">Unlock</button></form>` : ''}
   </div></div>`;
@@ -107,10 +112,12 @@ const SETUP_ERRORS = {
   invalid_admin_key: 'Use 8 to 128 characters.',
 };
 const setupCall = (body) => fetch('/api/admin/setup', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) })
-  .then(async (r) => ({ ok: r.ok, ...(await r.json().catch(() => ({}))) }))
+  .then(async (r) => ({ ok: r.ok, status: r.status, ...(await r.json().catch(() => ({}))) }))
   .catch(() => ({ ok: false, error: 'network' }));
 async function setupForm() {
   const check = await setupCall({ pass: setupPass });
+  // No setup endpoint at all: the server predates the setup link.
+  if (check.status === 404) return keyForm(false, false, 'old');
   if (!check.ok) {
     toast(SETUP_ERRORS[check.error] || 'Could not open the setup', 'err');
     return refresh(false);
@@ -306,7 +313,8 @@ async function refresh(allowSetup = true) {
       const body = await res.json().catch(() => ({}));
       if (ui.key) { sessionStorage.removeItem(KEY_STORE); ui.key = ''; toast('Wrong admin key', 'err'); }
       ui.data = null;
-      if (allowSetup && setupPass && body.setup) return setupForm();
+      // With ?pass=, try the setup unless the server says it is closed (an older server doesn't say).
+      if (allowSetup && setupPass && body.setup !== false) return setupForm();
       keyForm(body.keyConfigured, body.setup);
       return;
     }
