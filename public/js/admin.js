@@ -18,7 +18,7 @@ if (params.has('pass')) {
   params.delete('pass');
   history.replaceState(null, '', location.pathname + (params.size ? `?${params}` : '') + location.hash);
 }
-const ui = { showIdle: localStorage.getItem('cae.admin.idle') === '1', lastOk: 0, data: null, key: sessionStorage.getItem(KEY_STORE) || '' };
+const ui = { onlineOnly: localStorage.getItem('cae.admin.online') !== '0', openConn: '', showIdle: localStorage.getItem('cae.admin.idle') === '1', lastOk: 0, data: null, key: sessionStorage.getItem(KEY_STORE) || '' };
 
 const ago = (ms) => {
   const s = Math.max(0, Math.round(ms / 1000));
@@ -32,6 +32,52 @@ const duration = (ms) => {
   const m = Math.floor(ms / 60000);
   return m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
 };
+const bytes = (n) => (n < 1024 ? `${n} B` : n < 1048576 ? `${(n / 1024).toFixed(1)} KB` : `${(n / 1048576).toFixed(1)} MB`);
+// "Chrome · Windows" from a user agent (enough to tell devices apart, not a full parser).
+function deviceOf(ua) {
+  if (!ua) return 'Unknown';
+  const browser = /Edg\//.test(ua) ? 'Edge' : /OPR\//.test(ua) ? 'Opera' : /SamsungBrowser/.test(ua) ? 'Samsung' : /CriOS|Chrome\//.test(ua) ? 'Chrome'
+    : /FxiOS|Firefox\//.test(ua) ? 'Firefox' : /Safari\//.test(ua) ? 'Safari' : /CrKey/.test(ua) ? 'Chromecast' : /curl|node|axios|python|Go-http/i.test(ua) ? ua.split(/[ /]/)[0] : 'Other';
+  const os = /CrKey/.test(ua) ? 'TV' : /iPhone/.test(ua) ? 'iPhone' : /iPad/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows'
+    : /Mac OS X|Macintosh/.test(ua) ? 'Mac' : /CrOS/.test(ua) ? 'ChromeOS' : /Linux/.test(ua) ? 'Linux' : '';
+  return os ? `${browser} · ${os}` : browser;
+}
+
+// Every visitor (address + browser): name(s), where they are now, requests and data, open connections.
+function connections(list, now) {
+  const shown = ui.onlineOnly ? list.filter((c) => c.online) : list;
+  const online = list.filter((c) => c.online).length;
+  const sum = (k) => list.reduce((n, c) => n + c[k], 0);
+  const rows = shown.map((c) => {
+    const open = ui.openConn === c.id;
+    const names = c.names.length ? c.names.map((n) => `<b>${esc(n)}</b>`).join(', ') : '<span class="muted">no name</span>';
+    return `<tr class="${c.online ? '' : 'off'} ${open ? 'open' : ''}" data-conn="${esc(c.id)}">
+        <td><i class="adm-dot"></i></td>
+        <td class="who">${names}${c.you ? ' <span class="adm-tag you">you</span>' : ''}${c.local ? ' <span class="adm-tag">LAN</span>' : ''}</td>
+        <td><code>${esc(c.address)}</code></td>
+        <td>${esc(deviceOf(c.ua))}</td>
+        <td>${c.where.length ? c.where.map((w) => `<span class="adm-tag where">${esc(w)}</span>`).join(' ') : '<span class="muted">—</span>'}</td>
+        <td class="num"><b>${c.requests}</b><small>${c.api} API · ${c.pages} pages${c.errors ? ` · <span class="bad">${c.errors} errors</span>` : ''}</small></td>
+        <td class="num"><b>${c.messages}</b><small>${c.sockets} open</small></td>
+        <td class="num"><b>↓ ${bytes(c.bytesIn)}</b><small>↑ ${bytes(c.bytesOut)}</small></td>
+        <td class="num"><b>${c.online ? 'now' : ago(now - c.lastSeen)}</b><small>since ${ago(now - c.firstSeen).replace(' ago', '')}</small></td>
+      </tr>
+      ${open ? `<tr class="adm-conn-more"><td></td><td colspan="8">
+        <div><b>Browser</b> <code>${esc(c.ua || 'none')}</code></div>
+        <div><b>Devices</b> ${c.devices} · <b>Most used</b> ${c.topPaths.map((p) => `<code>${esc(p.path)}</code> ×${p.count}`).join(' · ') || '—'}</div>
+      </td></tr>` : ''}`;
+  }).join('');
+  return `<div class="adm-conn-head"><h3>Connections</h3>
+      <span class="muted">${online} online · ${list.length} in the last 24 h · ${sum('requests')} requests · ↓ ${bytes(sum('bytesIn'))} ↑ ${bytes(sum('bytesOut'))}</span>
+      <span class="grow"></span>
+      <label><input type="checkbox" id="onlineOnly" ${ui.onlineOnly ? 'checked' : ''}> Online only</label></div>
+    <p class="adm-note muted">One line per address and browser. Requests count pages, files and API calls; messages are live game and card-manager updates. Click a line for details.</p>
+    <div class="adm-conn-wrap"><table class="adm-conns">
+      <thead><tr><th></th><th>Name</th><th>Address</th><th>Device</th><th>Now in</th><th class="num">Requests</th><th class="num">Messages</th><th class="num">Data (in / out)</th><th class="num">Last seen</th></tr></thead>
+      <tbody>${rows || '<tr><td colspan="9" class="muted">Nobody right now.</td></tr>'}</tbody>
+    </table></div>`;
+}
+
 const blackText = (text) => esc(text).replace(/_/g, '<u>______</u>');
 
 function keyForm(configured, setup) {
@@ -150,6 +196,8 @@ function render() {
   $('#liveTop').innerHTML = `
     <div class="adm-top">
       <h1>Control panel</h1>
+      <a class="btn small" href="/cards.html" target="_blank" rel="noopener">Card manager ↗</a>
+      <a class="btn small" href="/hub.html">All pages &amp; settings</a>
       <span class="adm-live ${Date.now() - ui.lastOk > REFRESH_MS * 3 ? 'off' : ''}"><i></i>${Date.now() - ui.lastOk > REFRESH_MS * 3 ? 'connection lost' : 'live'}</span>
       <span class="grow"></span>
       <label><input type="checkbox" id="idle" ${ui.showIdle ? 'checked' : ''}> Show empty lobbies${hidden ? ` (${hidden})` : ''}</label>
@@ -166,7 +214,12 @@ function render() {
     </div>`;
   $('#liveRooms').innerHTML = rooms.length ? `<div class="adm-grid">${rooms.map((r) => room(r, now)).join('')}</div>`
     : `<div class="adm-empty">No games right now.${hidden ? ` ${hidden} empty lobb${hidden === 1 ? 'y is' : 'ies are'} hidden.` : ''}</div>`;
+  $('#liveConns').innerHTML = connections(d.connections || [], now);
   window.scrollTo(0, scrollY);
+  $('#onlineOnly').onchange = (e) => { ui.onlineOnly = e.target.checked; localStorage.setItem('cae.admin.online', ui.onlineOnly ? '1' : '0'); render(); };
+  $('#liveConns').querySelectorAll('[data-conn]').forEach((tr) => {
+    tr.onclick = () => { ui.openConn = ui.openConn === tr.dataset.conn ? '' : tr.dataset.conn; render(); };
+  });
   $('#idle').onchange = (e) => { ui.showIdle = e.target.checked; localStorage.setItem('cae.admin.idle', ui.showIdle ? '1' : '0'); render(); };
   app.querySelectorAll('[data-copy]').forEach((b) => {
     b.onclick = async () => {
@@ -180,7 +233,7 @@ function render() {
 // so a password being typed (and the switches) stay put.
 function shell() {
   if ($('#access')) return;
-  app.innerHTML = '<div class="adm"><div class="adm-part" id="liveTop"></div><section class="panel adm-access" id="access"></section><div id="liveRooms"></div></div>';
+  app.innerHTML = '<div class="adm"><div class="adm-part" id="liveTop"></div><section class="panel adm-access" id="access"></section><div id="liveRooms"></div><section class="panel" id="liveConns"></section></div>';
   loadAccess();
 }
 

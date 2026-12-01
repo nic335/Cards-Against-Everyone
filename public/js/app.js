@@ -446,9 +446,9 @@ function Home() {
       <h3>${esc(t('openGames'))}</h3>
       <div class="og-list" id="openGames"><p class="muted og-empty">…</p></div>
     </div>
-    <a class="workshop-link" href="#/workshop">
+    <a class="workshop-link" href="/hub.html">
       <div class="mini-cards"><span></span><span></span></div>
-      <div><b>${esc(t('workshop'))}</b><small>${esc(t('workshopDesc'))}</small></div>
+      <div><b>${esc(t('hubLink'))}</b><small>${esc(t('hubLinkDesc'))}</small></div>
     </a>
     <p class="fineprint">${esc(t('license'))}</p>
   </div>`);
@@ -1156,6 +1156,7 @@ function Workshop() {
           <button class="btn small" id="importPack">${esc(t('importPack'))}</button></div>
         <div class="ws-pack-list" id="myPacks"></div>
         <button class="btn small ghost block" id="browse">${esc(t('browsePacks'))}</button>
+        <a class="btn small ghost block" href="/cards.html" target="_blank" rel="noopener">${esc(t('mgrOpen'))} ↗</a>
         <input type="file" id="file" accept=".json,application/json" hidden>
       </div>
       <div class="filters" id="filters"></div>
@@ -1235,7 +1236,7 @@ function Workshop() {
   };
 
   // ---- packs ----
-  const myPacks = () => ws.packs.filter((p) => p.mine);
+  const myPacks = () => ws.packs.filter((p) => p.mine || p.canEdit); // made here, or shared with me
   function renderDest() {
     if (ws.dest !== 'community' && !myPacks().some((p) => p.id === ws.dest)) ws.dest = 'community';
     const sel = $('#dest', el);
@@ -1364,7 +1365,7 @@ function Workshop() {
           <b id="psCount"></b><span class="grow"></span>
           <button class="btn small ghost" data-all>${esc(t('selectAll'))}</button>
           <button class="btn small" data-copyto>${esc(t('copyTo'))}</button>
-          ${p.mine ? `<button class="btn small" data-moveto>${esc(t('moveTo'))}</button><button class="btn small danger" data-remove>${esc(t('removeCards'))}</button>` : ''}
+          ${p.canEdit ? `<button class="btn small" data-moveto>${esc(t('moveTo'))}</button><button class="btn small danger" data-remove>${esc(t('removeCards'))}</button>` : ''}
         </div>
         <div class="ps-cards" id="psCards"></div>
       </div>`, (s, close) => {
@@ -1382,9 +1383,9 @@ function Workshop() {
         const cards = shown();
         if (!p.cards.length) { list.innerHTML = `<p class="muted ws-empty">${esc(t('packEmpty'))}</p>`; return; }
         if (!cards.length) { list.innerHTML = `<p class="muted ws-empty">${esc(t('noCards'))}</p>`; return; }
-        list.innerHTML = cards.slice(0, view.limit).map((c) => `<div class="ps-card ${c.type} ${view.selecting ? 'selecting' : ''} ${view.sel.has(c.id) ? 'sel' : ''} ${p.mine && !view.selecting ? 'editable' : ''}" data-id="${esc(c.id)}">
+        list.innerHTML = cards.slice(0, view.limit).map((c) => `<div class="ps-card ${c.type} ${view.selecting ? 'selecting' : ''} ${view.sel.has(c.id) ? 'sel' : ''} ${p.canEdit && !view.selecting ? 'editable' : ''}" data-id="${esc(c.id)}">
             ${view.selecting ? '<i class="ps-check"></i>' : ''}<span>${esc(c.text)}</span>
-            ${p.mine && !view.selecting ? `<button data-rm="${esc(c.id)}" aria-label="${esc(t('delete'))}">×</button>` : ''}</div>`).join('')
+            ${p.canEdit && !view.selecting ? `<button data-rm="${esc(c.id)}" aria-label="${esc(t('delete'))}">×</button>` : ''}</div>`).join('')
           + (cards.length > view.limit ? `<button class="btn small block" data-more>${esc(t('showAllCards', cards.length))}</button>` : '');
         $('[data-more]', list)?.addEventListener('click', () => { view.limit = Infinity; draw(); });
       }
@@ -1404,7 +1405,7 @@ function Workshop() {
         } else if (view.selecting) {
           if (view.sel.has(card.id)) view.sel.delete(card.id); else view.sel.add(card.id);
           draw();
-        } else if (p.mine) {
+        } else if (p.canEdit) {
           const text = await editSheet(card);
           if (!text || text === card.text) return;
           try {

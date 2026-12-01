@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0b0d">
+  <meta name="robots" content="noindex">
+  <title>All pages · Cards Against Everyone</title>
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@500;700;800;900&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <style>
+    /* Every page and setting of the app, as tiles grouped by what they are for. */
+    .hub { max-width: 1500px; margin: 0 auto; padding: 18px 20px 48px; display: flex; flex-direction: column; gap: 22px; }
+    .hub-top { display: flex; align-items: center; gap: 12px 18px; flex-wrap: wrap; }
+    .hub-top h1 { margin: 0; font-size: 26px; font-weight: 900; letter-spacing: -.02em; }
+    .hub-top p { margin: 0; color: var(--muted); font-weight: 600; font-size: 14px; flex-basis: 100%; }
+    .hub-top a.back { color: var(--muted); font-weight: 800; font-size: 14px; text-decoration: none; display: inline-flex; align-items: center; gap: 4px; }
+    .hub-top a.back svg { width: 18px; height: 18px; }
+    .hub-top .grow { flex: 1; }
+    .hub-sec h2 { margin: 0 0 10px; font-size: 12px; letter-spacing: .1em; text-transform: uppercase; color: var(--muted); font-weight: 900; }
+    .hub-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(320px, 1fr)); gap: 14px; align-items: stretch; }
+    .hub-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 18px; padding: 16px; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+    .hub-tile.main { border-color: #3a3a44; background: linear-gradient(160deg, #22222a, var(--panel)); }
+    .hub-head { display: flex; align-items: center; gap: 12px; }
+    .hub-ico { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; font-size: 20px; flex: none; background: var(--bg2); border: 1px solid var(--line); }
+    .hub-ico svg { width: 22px; height: 22px; }
+    .hub-tile h3 { margin: 0; font-size: 17px; font-weight: 900; letter-spacing: -.01em; }
+    .hub-tile h3 small { display: block; font-size: 12px; color: var(--muted); font-weight: 700; letter-spacing: 0; margin-top: 2px; }
+    .hub-tile p { margin: 0; color: var(--muted); font-size: 13.5px; line-height: 1.45; font-weight: 600; }
+    .hub-status { display: flex; flex-wrap: wrap; gap: 6px; }
+    .hub-status span { font-size: 12px; font-weight: 800; padding: 4px 10px; border-radius: 999px; background: var(--bg2); border: 1px solid var(--line); color: var(--muted); }
+    .hub-status span.good { color: var(--good); border-color: rgba(61, 220, 151, .35); }
+    .hub-status span.warn { color: var(--accent); border-color: rgba(255, 210, 63, .35); }
+    .hub-status span.bad { color: var(--accent2); border-color: rgba(255, 93, 115, .35); }
+    .hub-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; align-items: center; }
+    .hub-actions .btn { text-decoration: none; }
+    .hub-row { display: flex; gap: 8px; align-items: center; }
+    .hub-row .input { flex: 1; min-width: 0; padding: 10px 13px; font-size: 15px; }
+    .hub-row .input.code { text-transform: uppercase; letter-spacing: .2em; font-weight: 900; max-width: 150px; }
+    .hub-list { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; font-size: 13.5px; font-weight: 700; }
+    .hub-list li { display: flex; justify-content: space-between; gap: 10px; padding: 7px 10px; background: var(--bg2); border-radius: 10px; }
+    .hub-list li b { font-weight: 900; }
+    .hub-list li b.on { color: var(--good); } .hub-list li b.off { color: var(--muted); }
+    code.hub-code { font-size: 12.5px; background: var(--bg2); border: 1px solid var(--line); padding: 2px 7px; border-radius: 6px; color: var(--text); }
+    @media (max-width: 420px) { .hub { padding: 14px 14px 40px; } .hub-grid { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <div id="app"></div>
+  <div id="toasts" class="toasts"></div>
+  <div id="modal-root"></div>
+  <script type="module" src="/js/hub.js"></script>
+</body>
+</html>
