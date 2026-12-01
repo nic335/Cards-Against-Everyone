@@ -143,11 +143,16 @@ function buildStage(needsClick) {
       <div class="st-join"><small>${esc(t('joinOnPhone'))}</small><b>${esc(location.host)}</b></div>
     </header>
     <main class="st-main" id="main"></main>
-    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div id="board" class="st-board"></div></aside>
+    <aside class="st-side"><h3>${esc(t('scores'))}</h3><div class="st-box st-board-box"><div id="board" class="st-board st-fit"></div></div></aside>
     <footer class="st-foot">${esc(t('musicCredit'))} ${esc(t('license'))}</footer>
     <div class="st-splash" id="splash"></div>
   </div>`);
   $('#app').replaceChildren(el);
+  // Same autoscaling as the TV screen: refit whenever the stage changes or the window resizes.
+  new ResizeObserver(fitSoon).observe(el);
+  new MutationObserver(fitSoon).observe($('#main', el), { childList: true, subtree: true });
+  new MutationObserver(fitSoon).observe($('#board', el), { childList: true, subtree: true });
+  document.fonts?.ready.then(fitSoon);
   const startEl = $('#start', el);
   if (startEl) startEl.onclick = () => { audio.unlock(); startEl.classList.add('gone'); setTimeout(() => startEl.remove(), 600); };
 }
@@ -237,6 +242,56 @@ function status(text, cls = '', quip = '') {
   s.innerHTML = `<div class="status ${cls}">${esc(text)}</div>${quip ? `<div class="quip">${esc(quip)}</div>` : ''}`;
 }
 
+// ---------- autoscaling (as on the TV screen, see fitBox and fitSubs in app.js) ----------
+let currentPick = 1;
+// Shrinks an area's content (.st-fit) until it fits its box, by setting --fs.
+function fitBox(box) {
+  const inner = box?.querySelector(':scope > .st-fit');
+  if (!inner || !box.clientWidth || !box.clientHeight) return;
+  let fs = 1;
+  inner.style.setProperty('--fs', fs);
+  for (let i = 0; i < 4; i++) {
+    const k = Math.min(box.clientWidth / inner.offsetWidth, box.clientHeight / inner.offsetHeight);
+    if (k >= 0.995) break;
+    fs = Math.max(0.3, fs * k * (i ? 0.98 : 1));
+    inner.style.setProperty('--fs', fs.toFixed(3));
+  }
+}
+// The played cards: the largest card width (and number of columns) at which every one fits.
+function fitSubs() {
+  const subs = el && $('#subs', el);
+  if (!subs) return;
+  const n = Math.max(1, subs.children.length);
+  const k = currentPick;
+  const u = parseFloat(getComputedStyle(el).getPropertyValue('--u0')) || innerWidth / 100;
+  const cs = getComputedStyle(subs);
+  const W = subs.clientWidth;
+  const H = subs.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom);
+  const g = u * 1.6;
+  const label = u * 1.4;
+  let best = { w: 0, cols: 1 };
+  for (let cols = 1; cols <= n; cols++) {
+    const rows = Math.ceil(n / cols);
+    const byW = (W - (cols - 1) * g) / (cols * (k + (k - 1) * 0.05));
+    const byH = (H - (rows - 1) * g - rows * label) / (rows * 1.4);
+    const w = Math.min(byW, byH);
+    if (w > best.w + 0.5) best = { w, cols };
+  }
+  const w = Math.max(u * 5, Math.min(best.w, u * (k > 1 ? 17 : 22)));
+  subs.style.setProperty('--sw', `${Math.floor(w)}px`);
+  subs.style.setProperty('--cols', best.cols);
+}
+let fitQueued = false;
+function fitSoon() {
+  if (fitQueued || !el) return;
+  fitQueued = true;
+  requestAnimationFrame(() => {
+    fitQueued = false;
+    el.querySelectorAll('.st-box').forEach(fitBox);
+    fitSubs();
+  });
+}
+
 // ---------- one round ----------
 async function playRound() {
   round += 1;
@@ -248,15 +303,16 @@ async function playRound() {
 
   audio.setScene('playing', 0);
   splash(`<small>${esc(t('roundOf', round))}</small>${czarAvatar(czar.name, true)}<b>${esc(t('czarRound', czar.name))}</b>`, 1900);
+  currentPick = black.pick || 1;
   $('#main', el).innerHTML = `<div class="st-play">
-    <div class="st-play-top">
+    <div class="st-box st-play-top-box"><div class="st-play-top st-fit">
       <div class="st-black" id="sb">${cardHTML({ type: 'black', text: black.text, pick: black.pick, cls: 'enter' })}</div>
       <div class="st-play-side">
         <div class="st-czar">${czarAvatar(czar.name)}<span><small>${esc(t('tvCzar'))}</small><b>${esc(czar.name)}</b></span></div>
         <div id="ss"></div><div class="pile st-pile" id="pile"></div>
       </div>
-    </div>
-    <div class="st-seats" id="seats"></div>
+    </div></div>
+    <div class="st-box st-seats-box"><div class="st-seats st-fit" id="seats"></div></div>
   </div>`;
   board(czar.id);
   seats(czar);
@@ -300,9 +356,14 @@ async function playRound() {
   audio.setScene('judging', 0);
   const subs = shuffle(submissions);
   $('#main', el).innerHTML = `<div class="st-judge">
-    <div class="st-judge-top"><div class="st-black small" id="sb">${cardHTML({ type: 'black', text: black.text, pick: black.pick })}</div>
-      <div class="st-judge-status"><div class="st-czar">${czarAvatar(czar.name)}<span><small>${esc(t('tvCzar'))}</small><b>${esc(czar.name)}</b></span></div><div id="ss"></div></div></div>
-    <div class="submissions st-subs ${black.pick > 1 ? 'multi' : ''}" id="subs"></div>
+    <div class="st-box st-judge-side"><div class="st-fit">
+      <div class="st-black small" id="sb">${cardHTML({ type: 'black', text: black.text, pick: black.pick })}</div>
+      <div class="st-czar">${czarAvatar(czar.name)}<span><small>${esc(t('tvCzar'))}</small><b>${esc(czar.name)}</b></span></div>
+    </div></div>
+    <div class="st-judge-main">
+      <div class="st-judge-status" id="ss"></div>
+      <div class="submissions st-subs ${black.pick > 1 ? 'multi' : ''}" id="subs"></div>
+    </div>
   </div>`;
   status(t('czarIsJudging', czar.name));
   const view = (s) => ({ id: s.id, revealed: s.revealed, cards: s.revealed ? s.texts.map((text) => ({ text })) : null, playerName: s.shown ? s.player.name : undefined });
@@ -339,10 +400,10 @@ async function playRound() {
 async function gameOver() {
   audio.setScene('gameover', 0);
   const sorted = [...players].sort((a, b) => b.score - a.score);
-  $('#main', el).innerHTML = `<div class="st-over">
+  $('#main', el).innerHTML = `<div class="st-box"><div class="st-over st-fit">
     <div class="podium">${[sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('')}</div>
     <p class="champion">${esc(t('champion', sorted[0].name))}</p>
-  </div>`;
+  </div></div>`;
   $('#round', el).textContent = '';
   board(null);
   burst(320);
@@ -354,11 +415,11 @@ async function titleCard() {
   audio.setRoomStyle(nextStyle());
   audio.setScene('lobby', 0);
   $('#round', el).textContent = '';
-  $('#main', el).innerHTML = `<div class="st-center">
+  $('#main', el).innerHTML = `<div class="st-box"><div class="st-center st-fit">
     <h1 class="logo slideshow-logo">${esc(t('appName').split(' ').slice(0, 2).join(' '))}<br>${esc(t('appName').split(' ').slice(2).join(' '))}</h1>
     <p class="st-kicker" style="margin-top:3vh">${esc(t('joinOnPhone'))}</p>
     <div class="st-url">${esc(location.host)}</div>
-  </div>`;
+  </div></div>`;
   await sleep(5000);
 }
 
