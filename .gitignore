@@ -2,3 +2,9 @@ node_modules/
 data/community.json
 data/community.json.tmp
 .env
+data/custom-packs.json
+data/custom-packs.json.tmp
+data/access.json
+data/access.json.tmp
+data/pack-edits.json
+data/pack-edits.json.tmp

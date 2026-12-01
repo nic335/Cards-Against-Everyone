@@ -14,7 +14,7 @@ let dataDir;
 before(async () => {
   dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'cae-'));
   server = spawn(process.execPath, [path.join(__dirname, '..', 'server', 'index.js')], {
-    env: { ...process.env, PORT, DATA_DIR: dataDir, ADMIN_KEY: '' }, stdio: ['ignore', 'pipe', 'inherit'],
+    env: { ...process.env, PORT, DATA_DIR: dataDir, ADMIN_KEY: '', CARD_POSTS_PER_MINUTE: '1000' }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((resolve) => server.stdout.on('data', (d) => { if (String(d).includes('running')) resolve(); }));
 });
@@ -723,4 +723,226 @@ test('first-run admin setup: the setup password works once, only to choose the a
   assert.strictEqual((await status('my-admin-pass')).status, 401);
   assert.strictEqual(JSON.parse(fs.readFileSync(path.join(dataDir, 'access.json'), 'utf8')).admin.hash.length, 64, 'saved hashed');
   assert.ok(!fs.readFileSync(path.join(dataDir, 'access.json'), 'utf8').includes('second-admin-pass'));
+});
+
+test('card manager page: bulk add, and the admin can change every pack and community card', async () => {
+  const as = (device, extra = {}) => ({ 'content-type': 'application/json', 'x-device-id': device, ...extra });
+  const call = (method, url, headers, body) => fetch(`${URL}${url}`, { method, headers, body: body && JSON.stringify(body) });
+  const maker = 'maker-device-0001';
+  const other = 'other-device-0002';
+  const manager = { 'x-card-manager': '1' };
+
+  const pack = await (await call('POST', '/api/custom-packs', as(maker), { name: 'Manager test', lang: 'en' })).json();
+  const bulk = await (await call('POST', `/api/custom-packs/${pack.id}/cards/bulk`, as(maker), { type: 'white', lines: ['One.', 'one.', 'Two.', ''] })).json();
+  assert.strictEqual(bulk.added.length, 2);
+  assert.strictEqual(bulk.skipped, 2, 'repeats and empty lines are skipped');
+  const blackBulk = await (await call('POST', `/api/custom-packs/${pack.id}/cards/bulk`, as(maker), { type: 'black', lines: ['No blank here.', 'A _ here.'] })).json();
+  assert.strictEqual(blackBulk.added.length, 1, 'black cards need a blank');
+
+  // On the LAN the card manager is the admin: it changes packs made on other devices.
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, as(other), { name: 'Nope' })).status, 403, 'not without the manager header');
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, as('admin:all'), { name: 'Nope' })).status, 403, 'the admin owner is never taken from the device id');
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, as(other, manager), { name: 'Renamed' })).status, 200);
+  const listed = (await (await fetch(`${URL}/api/packs`, { headers: as(other, manager) })).json()).find((p) => p.id === pack.id);
+  assert.strictEqual(listed.mine, true);
+  assert.deepStrictEqual(await (await fetch(`${URL}/api/manager`)).json(), { admin: true, workshop: true });
+
+  // From outside it takes the admin password.
+  const outside = { 'cf-connecting-ip': '203.0.113.30' };
+  assert.deepStrictEqual(await (await fetch(`${URL}/api/manager`, { headers: outside })).json(), { admin: false, workshop: false });
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, as(other, { ...manager, ...outside }), { name: 'Nope' })).status, 401);
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, as(other, { ...manager, ...outside, 'x-admin-key': 'second-admin-pass' }), { name: 'From outside' })).status, 200);
+
+  // Community cards: edit and remove someone else's.
+  const card = await (await call('POST', '/api/community', as(maker), { type: 'white', text: 'Manager community card.', lang: 'en', author: 'M' })).json();
+  assert.strictEqual((await call('PATCH', `/api/community/${card.id}`, as(other), { text: 'Changed.' })).status, 403);
+  const edited = await (await call('PATCH', `/api/community/${card.id}`, as(other, manager), { text: 'Changed by the admin.' })).json();
+  assert.strictEqual(edited.text, 'Changed by the admin.');
+  const community = await (await fetch(`${URL}/api/packs/community-en`, { headers: as(maker) })).json();
+  assert.ok(community.cards.some((c) => c.id === card.id && c.mine), 'community cards keep their own ids');
+  assert.deepStrictEqual(await (await call('POST', '/api/community/remove', as(other), { cardIds: [card.id] })).json(), { removed: 0 });
+  assert.deepStrictEqual(await (await call('POST', '/api/community/remove', as(other, manager), { cardIds: [card.id] })).json(), { removed: 1 });
+
+  await call('DELETE', `/api/custom-packs/${pack.id}`, as(maker));
+});
+
+test('built-in packs: the admin adds, edits and removes cards, saved apart from the pack files, and can reset', async () => {
+  const headers = { 'content-type': 'application/json', 'x-device-id': 'builtin-test-0001' };
+  const admin = { ...headers, 'x-card-manager': '1' };
+  const call = (method, url, h, body) => fetch(`${URL}${url}`, { method, headers: h, body: body && JSON.stringify(body) });
+  const shipped = fs.readFileSync(path.join(__dirname, '..', 'data', 'packs', 'en-90s.json'), 'utf8');
+  const before = await (await fetch(`${URL}/api/packs/en-90s`, { headers: admin })).json();
+  assert.strictEqual(before.builtin, true);
+  assert.strictEqual(before.mine, true, 'the admin may change built-in packs');
+  assert.strictEqual(before.edited, false);
+  const first = before.cards.find((c) => c.type === 'white');
+
+  assert.strictEqual((await call('POST', '/api/custom-packs/en-90s/cards/bulk', headers, { type: 'white', lines: ['Nope.'] })).status, 403, 'not without admin rights');
+  const added = await (await call('POST', '/api/custom-packs/en-90s/cards/bulk', admin, { type: 'white', lines: ['A brand new 90s card.', first.text] })).json();
+  assert.deepStrictEqual([added.added.length, added.skipped], [1, 1]);
+  const edited = await (await call('PATCH', `/api/custom-packs/en-90s/cards/${first.id}`, admin, { text: 'An edited 90s card.' })).json();
+  assert.strictEqual(edited.text, 'An edited 90s card.');
+  const black = before.cards.find((c) => c.type === 'black');
+  assert.deepStrictEqual(await (await call('POST', '/api/custom-packs/en-90s/cards/remove', admin, { cardIds: [black.id] })).json().then((r) => r.removed), 1);
+
+  const after = await (await fetch(`${URL}/api/packs/en-90s`, { headers: admin })).json();
+  assert.strictEqual(after.edited, true);
+  assert.strictEqual(after.cards.length, before.cards.length, 'one added, one removed');
+  assert.ok(after.cards.some((c) => c.text === 'An edited 90s card.'));
+  assert.ok(!after.cards.some((c) => c.text === first.text || c.text === black.text));
+  assert.strictEqual(fs.readFileSync(path.join(__dirname, '..', 'data', 'packs', 'en-90s.json'), 'utf8'), shipped, 'the pack file is never written');
+  await until(() => fs.existsSync(path.join(dataDir, 'pack-edits.json')));
+  const saved = JSON.parse(fs.readFileSync(path.join(dataDir, 'pack-edits.json'), 'utf8')).packs['en-90s'];
+  assert.strictEqual(saved.add.length, 1);
+  assert.strictEqual(saved.remove.length, 1);
+
+  // Copy from a built-in pack into another one, then move it back out.
+  const copied = await (await call('POST', '/api/custom-packs/transfer', admin, { from: 'en-90s', to: 'en-2000s', cardIds: [first.id], move: true })).json();
+  assert.deepStrictEqual([copied.added, copied.moved], [1, 1]);
+  assert.ok((await (await fetch(`${URL}/api/packs/en-2000s`, { headers: admin })).json()).cards.some((c) => c.text === 'An edited 90s card.'));
+
+  assert.strictEqual((await call('POST', '/api/packs/en-90s/reset', headers)).status, 403);
+  for (const id of ['en-90s', 'en-2000s']) assert.strictEqual((await call('POST', `/api/packs/${id}/reset`, admin)).status, 200);
+  const reset = await (await fetch(`${URL}/api/packs/en-90s`, { headers: admin })).json();
+  assert.deepStrictEqual(reset.cards.map((c) => c.text), before.cards.map((c) => c.text));
+  assert.strictEqual(reset.edited, false);
+});
+
+test('card manager live: who is on which card, and which packs changed', async () => {
+  const a = client();
+  const b = client();
+  await until(() => a.connected && b.connected);
+  const people = [];
+  const changes = [];
+  b.on('mgr:people', (list) => people.push(list));
+  b.on('mgr:changed', (c) => changes.push(c));
+  b.emit('mgr:state', { name: 'Bea', view: 'all' });
+  a.emit('mgr:state', { name: 'Al', view: 'en-base', focus: 'en-base|o3', editing: 'en-base|o3', draft: 'x'.repeat(500), sel: 1 });
+  await until(() => people.at(-1)?.some((p) => p.name === 'Al'));
+  const al = people.at(-1).find((p) => p.name === 'Al');
+  assert.deepStrictEqual([al.view, al.focus, al.editing, al.draft.length], ['en-base', 'en-base|o3', 'en-base|o3', 160], 'drafts are capped');
+
+  // A change made by Al's manager reaches Bea, named and with the pack it touched.
+  const headers = { 'content-type': 'application/json', 'x-device-id': 'al-device-0001', 'x-mgr-sid': a.id, 'x-card-manager': '1' };
+  const pack = await (await fetch(`${URL}/api/custom-packs`, { method: 'POST', headers, body: JSON.stringify({ name: 'Live test', lang: 'en' }) })).json();
+  await until(() => changes.length >= 1);
+  assert.strictEqual(changes[0].packs, null, 'a new pack: reload the list');
+  await fetch(`${URL}/api/custom-packs/${pack.id}/cards`, { method: 'POST', headers, body: JSON.stringify({ type: 'white', text: 'Live card.' }) });
+  await until(() => changes.length >= 2);
+  assert.deepStrictEqual(changes[1], { packs: [pack.id], by: a.id, name: 'Al' });
+  await fetch(`${URL}/api/custom-packs/${pack.id}/cards`, { method: 'POST', headers, body: JSON.stringify({ type: 'white', text: 'Live card.' }) });
+  await wait(200);
+  assert.strictEqual(changes.length, 2, 'refused changes are not announced');
+
+  a.disconnect();
+  await until(() => people.at(-1) && !people.at(-1).some((p) => p.name === 'Al'));
+  await fetch(`${URL}/api/custom-packs/${pack.id}`, { method: 'DELETE', headers });
+});
+
+test('sharing a pack: everyone, or an invite link; only the maker renames, deletes and stops sharing', async () => {
+  const as = (device) => ({ 'content-type': 'application/json', 'x-device-id': device });
+  const call = (method, url, device, body) => fetch(`${URL}${url}`, { method, headers: as(device), body: body && JSON.stringify(body) });
+  const maker = 'share-maker-0001';
+  const friend = 'share-friend-0002';
+  const stranger = 'share-strange-0003';
+  const pack = await (await call('POST', '/api/custom-packs', maker, { name: 'Shared pack', lang: 'en' })).json();
+  const add = (device, text) => call('POST', `/api/custom-packs/${pack.id}/cards`, device, { type: 'white', text });
+
+  assert.strictEqual((await add(friend, 'Too early.')).status, 403, 'not shared yet');
+
+  // Everyone can edit.
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, friend, { editAll: true })).status, 403, 'only the maker shares');
+  await call('PATCH', `/api/custom-packs/${pack.id}`, maker, { editAll: true });
+  assert.strictEqual((await add(stranger, 'Open to all.')).status, 201);
+  await call('PATCH', `/api/custom-packs/${pack.id}`, maker, { editAll: false });
+  assert.strictEqual((await add(stranger, 'Closed again.')).status, 403);
+
+  // Invite link.
+  assert.strictEqual((await call('POST', `/api/custom-packs/${pack.id}/invite`, friend)).status, 403);
+  const { invite } = await (await call('POST', `/api/custom-packs/${pack.id}/invite`, maker)).json();
+  assert.ok(invite && invite.length >= 10);
+  assert.strictEqual((await call('POST', `/api/custom-packs/${pack.id}/join`, friend, { token: 'wrong' })).status, 403);
+  const joined = await (await call('POST', `/api/custom-packs/${pack.id}/join`, friend, { token: invite })).json();
+  assert.deepStrictEqual([joined.canEdit, joined.mine, joined.invite], [true, false, undefined], 'editors never see the link token');
+  const card = await (await add(friend, 'From a friend.')).json();
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}/cards/${card.id}`, friend, { text: 'Edited by a friend.' })).status, 200);
+  assert.strictEqual((await add(stranger, 'Still not me.')).status, 403, 'only people who opened the link');
+  assert.strictEqual((await call('PATCH', `/api/custom-packs/${pack.id}`, friend, { name: 'Mine now' })).status, 403, 'editors cannot rename');
+  assert.strictEqual((await call('DELETE', `/api/custom-packs/${pack.id}`, friend)).status, 403, 'editors cannot delete');
+  const seen = (await (await fetch(`${URL}/api/packs`, { headers: as(maker) })).json()).find((p) => p.id === pack.id);
+  assert.deepStrictEqual([seen.editors, seen.invite], [1, invite]);
+
+  // A new link replaces the old one; stopping takes every right back.
+  await call('POST', `/api/custom-packs/${pack.id}/invite`, maker);
+  assert.strictEqual((await call('POST', `/api/custom-packs/${pack.id}/join`, stranger, { token: invite })).status, 403, 'the old link stops working');
+  assert.strictEqual((await call('POST', `/api/custom-packs/${pack.id}/unshare`, friend)).status, 403);
+  await call('POST', `/api/custom-packs/${pack.id}/unshare`, maker);
+  assert.strictEqual((await add(friend, 'After stop.')).status, 403);
+  await call('DELETE', `/api/custom-packs/${pack.id}`, maker);
+});
+
+test('card manager chat: messages reach everyone, newcomers get the recent ones, flooding is refused', async () => {
+  const a = client();
+  const b = client();
+  await until(() => a.connected && b.connected);
+  const got = [];
+  const errors = [];
+  b.on('mgr:chat', (m) => got.push(m));
+  a.on('mgr:chaterror', (e) => errors.push(e));
+  a.emit('mgr:chat', { text: 'Before joining.' });
+  a.emit('mgr:state', { name: 'Ana', view: 'fr-quebec' });
+  b.emit('mgr:state', { name: 'Ben', view: 'all' });
+  await wait(150);
+  a.emit('mgr:chat', { text: `  Hello   there ${'!'.repeat(400)}` });
+  await until(() => got.length === 1);
+  assert.deepStrictEqual([got[0].name, got[0].view, got[0].text.length, got[0].text.startsWith('Hello there !')], ['Ana', 'fr-quebec', 300, true], 'trimmed and capped; only after joining');
+
+  for (let i = 0; i < 6; i++) a.emit('mgr:chat', { text: `Spam ${i}` });
+  await until(() => errors.length >= 1);
+  assert.strictEqual(errors[0], 'rate_limited');
+
+  const c = client();
+  const log = new Promise((resolve) => c.on('mgr:chatlog', resolve));
+  c.emit('mgr:state', { name: 'Cleo', view: 'all' });
+  const history = await log;
+  assert.ok(history.some((m) => m.name === 'Ana' && m.text.startsWith('Hello there')), 'a new page sees the recent messages');
+  assert.ok(!history.some((m) => m.text === 'Before joining.'));
+});
+
+test('all-pages summary: live numbers for everyone, the Workshop code only for the admin', async () => {
+  const lan = await (await fetch(`${URL}/api/hub`)).json();
+  assert.strictEqual(lan.admin, true);
+  assert.match(lan.workshopCode, /^[A-Z]{4}$/);
+  assert.ok(lan.packs > 10 && lan.cards > 1000);
+  const outside = await (await fetch(`${URL}/api/hub`, { headers: { 'cf-connecting-ip': '203.0.113.40' } })).json();
+  assert.deepStrictEqual([outside.admin, outside.local, outside.workshopCode, outside.uptime], [false, false, undefined, undefined]);
+  assert.strictEqual(outside.packs, lan.packs);
+  assert.strictEqual((await fetch(`${URL}/hub.html`)).status, 200);
+});
+
+test('control panel connections: each visitor with its requests, data and name', async () => {
+  const ua = 'TestPhone/1.0 (iPhone)';
+  const phone = io(URL, { transports: ['websocket'], forceNew: true, extraHeaders: { 'user-agent': ua } });
+  sockets.push(phone);
+  await until(() => phone.connected);
+  const room = await new Promise((r) => phone.emit('room:create', { name: 'Zoe', lang: 'en' }, r));
+  assert.ok(room.code);
+  for (let i = 0; i < 3; i++) await fetch(`${URL}/api/packs`, { headers: { 'user-agent': ua } });
+  const status = await (await fetch(`${URL}/api/admin/status`, { headers: { 'user-agent': 'AdminBrowser/1.0' } })).json();
+  const zoe = status.connections.find((c) => c.ua === ua);
+  assert.ok(zoe, 'the phone is listed');
+  assert.deepStrictEqual(zoe.names, ['Zoe']);
+  assert.deepStrictEqual(zoe.where, [`game ${room.code}`]);
+  assert.strictEqual(zoe.api, 3);
+  assert.ok(zoe.messages >= 1 && zoe.sockets === 1 && zoe.online);
+  assert.ok(zoe.bytesOut > 1000 && zoe.bytesIn > 0, 'data both ways');
+  assert.ok(zoe.topPaths.some((p) => p.path === 'GET /api/packs' && p.count === 3));
+  const me = status.connections.find((c) => c.ua === 'AdminBrowser/1.0');
+  assert.strictEqual(me.you, true);
+  phone.disconnect();
+  await until(async () => true);
+  const after = await (await fetch(`${URL}/api/admin/status`)).json();
+  assert.deepStrictEqual(after.connections.find((c) => c.ua === ua).names, ['Zoe'], 'the name stays after leaving');
+  const outside = await fetch(`${URL}/api/admin/status`, { headers: { 'cf-connecting-ip': '203.0.113.41' } });
+  assert.strictEqual(outside.status, 401, 'admin only');
 });

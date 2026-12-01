@@ -1,0 +1,834 @@
+{
+ "id": "fr-ai-qc",
+ "name": "AI-optimized-french quebec culture",
+ "lang": "fr",
+ "official": false,
+ "source": "Original (adults only)",
+ "black": [
+  {
+   "text": "Nouveau slogan de Tourisme Québec : « Venez pour la poutine, restez pour _. »",
+   "pick": 1
+  },
+  {
+   "text": "Ce que ma mère garde dans le congélateur depuis le référendum de 1995 : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mononcle Réjean a encore commenté sous un article de TVA Nouvelles. Cette fois, il est fâché contre _.",
+   "pick": 1
+  },
+  {
+   "text": "Hydro-Québec explique la panne en accusant _.",
+   "pick": 1
+  },
+  {
+   "text": "Le party de Noël du bureau a dégénéré quand Ginette a sorti _.",
+   "pick": 1
+  },
+  {
+   "text": "Au Salon de l'auto, la vraie vedette cette année, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon chum dit qu'il part à la pêche, mais en vrai, il part avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Dans le sous-sol du beau-père, à côté du bar en mélamine, il y a _.",
+   "pick": 1
+  },
+  {
+   "text": "Le 1er juillet, sur un trottoir du Plateau, on peut trouver gratuitement _.",
+   "pick": 1
+  },
+  {
+   "text": "Nouvelle tradition du Réveillon : après la messe de minuit, on sort _.",
+   "pick": 1
+  },
+  {
+   "text": "La SAQ lance un nouveau vin qui goûte _.",
+   "pick": 1
+  },
+  {
+   "text": "Le spécial du jour au casse-croûte du village : une poutine avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Le prochain Bye Bye va s'ouvrir avec un sketch sur _.",
+   "pick": 1
+  },
+  {
+   "text": "Cette année, Occupation Double se passe dans un chalet avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon psy m'a dit d'arrêter de penser à mononcle et à _.",
+   "pick": 1
+  },
+  {
+   "text": "Le secret d'un couple qui dure 40 ans au Lac-Saint-Jean : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui m'a fait perdre mon permis de conduire : _.",
+   "pick": 1
+  },
+  {
+   "text": "Les Canadiens ont un nouveau plan pour gagner la Coupe : _.",
+   "pick": 1
+  },
+  {
+   "text": "Dans la boîte à lunch du premier ministre, il y a _.",
+   "pick": 1
+  },
+  {
+   "text": "Le comité de parents de l'école a voté contre _.",
+   "pick": 1
+  },
+  {
+   "text": "La nouvelle saveur de chips au dépanneur : _.",
+   "pick": 1
+  },
+  {
+   "text": "À l'épicerie, une vieille madame m'a regardé croche parce que j'avais _.",
+   "pick": 1
+  },
+  {
+   "text": "Le pont Jacques-Cartier est encore fermé. Cause officielle : _.",
+   "pick": 1
+  },
+  {
+   "text": "Les touristes français traversent l'Atlantique juste pour voir _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce que le gars de Laval dans sa Civic modifiée veut vraiment, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Le Carnaval de Québec ajoute une nouvelle épreuve : la course en canot sur _.",
+   "pick": 1
+  },
+  {
+   "text": "Le Bonhomme Carnaval a été congédié. Raison officielle : _.",
+   "pick": 1
+  },
+  {
+   "text": "Dans mon testament, je laisse à mes enfants _.",
+   "pick": 1
+  },
+  {
+   "text": "Le meilleur moyen de survivre à février au Québec : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma blonde a fouillé mon historique de recherche. Elle a trouvé _.",
+   "pick": 1
+  },
+  {
+   "text": "La nouvelle pub de Desjardins : « Desjardins, c'est _. »",
+   "pick": 1
+  },
+  {
+   "text": "Le gourou de la Gaspésie promet la vie éternelle avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Grand-papa raconte encore l'histoire de 1976, quand il a trouvé _ dans le bois.",
+   "pick": 1
+  },
+  {
+   "text": "Pour impressionner ma belle-mère, j'ai apporté _.",
+   "pick": 1
+  },
+  {
+   "text": "Sur Marketplace : « À donner. Venez chercher _ avant samedi. »",
+   "pick": 1
+  },
+  {
+   "text": "La STM ferme la ligne orange tout l'été. La raison : _.",
+   "pick": 1
+  },
+  {
+   "text": "Quand t'as 40 ans au Québec, ton seul sujet de conversation, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Une étude de l'Université Laval confirme que les Québécois aiment plus _ que leur conjoint.",
+   "pick": 1
+  },
+  {
+   "text": "Mon coloc végane m'a dénoncé pour _.",
+   "pick": 1
+  },
+  {
+   "text": "Le vrai but du Grand Prix de Montréal, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "Au lieu d'un cadeau de fête, ma tante m'a donné _.",
+   "pick": 1
+  },
+  {
+   "text": "Au Festival western de Saint-Tite, tout le monde finit la soirée avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui va rester du Québec quand les Américains vont nous annexer : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon horoscope dans le 7 Jours dit que ma semaine sera marquée par _.",
+   "pick": 1
+  },
+  {
+   "text": "Le curé a arrêté les funérailles en plein milieu quand il a vu _.",
+   "pick": 1
+  },
+  {
+   "text": "La seule chose qui unit Montréal et Québec : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon voisin passe la souffleuse à 5 h du matin pour me rappeler _.",
+   "pick": 1
+  },
+  {
+   "text": "Nouveau quiz à Radio-Canada : « Qui veut gagner _ ? »",
+   "pick": 1
+  },
+  {
+   "text": "Le cours d'éducation à la sexualité est maintenant donné par _.",
+   "pick": 1
+  },
+  {
+   "text": "Les gens de Québec qui viennent à Montréal ont surtout peur de croiser _.",
+   "pick": 1
+  },
+  {
+   "text": "La recette secrète de la sauce brune : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma première fois s'est passée dans un chalet, avec _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma tante d'Abitibi appelle ça « un gros party », mais c'est juste _.",
+   "pick": 1
+  },
+  {
+   "text": "En direct de la Fête nationale sur les plaines d'Abraham : _ !",
+   "pick": 1
+  },
+  {
+   "text": "Pour l'Halloween, je me suis déguisé en _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon père a pleuré une seule fois dans sa vie : devant _.",
+   "pick": 1
+  },
+  {
+   "text": "Le nouveau programme de la CNESST pour réduire le stress au travail : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce soir à J.E. : l'enquête choc sur _.",
+   "pick": 1
+  },
+  {
+   "text": "La dernière chose dont je me souviens avant de me réveiller à Plattsburgh : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon profil Tinder dit : « Grand, drôle, aime le hockey et _. »",
+   "pick": 1
+  },
+  {
+   "text": "Le meilleur ami du gars de bois québécois, c'est _.",
+   "pick": 1
+  },
+  {
+   "text": "La police a dû intervenir dans un Tim Hortons de Lévis pour séparer deux gars et _.",
+   "pick": 1
+  },
+  {
+   "text": "Pourquoi mononcle n'est plus invité aux soupers de famille ? _.",
+   "pick": 1
+  },
+  {
+   "text": "Les écureuils de Montréal préparent quelque chose. Ils ont volé _.",
+   "pick": 1
+  },
+  {
+   "text": "« J'suis pas raciste », dit mononcle, juste avant de parler pendant une heure contre _.",
+   "pick": 1
+  },
+  {
+   "text": "En défonçant le mur du chalet, on a trouvé _.",
+   "pick": 1
+  },
+  {
+   "text": "La pire chose à dire à un Beauceron : « T'as pas les moyens de payer pour _. »",
+   "pick": 1
+  },
+  {
+   "text": "Mon CV indique : « Expérience pertinente : _. »",
+   "pick": 1
+  },
+  {
+   "text": "Au dépanneur à 3 h du matin, tu peux acheter de la bière, des chips et _.",
+   "pick": 1
+  },
+  {
+   "text": "Le ministère de l'Éducation remplace les cours d'histoire par _.",
+   "pick": 1
+  },
+  {
+   "text": "Le mot de passe du wifi chez grand-maman : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui fait vraiment rouler un camp de chasse : _.",
+   "pick": 1
+  },
+  {
+   "text": "Mon OnlyFans québécois se spécialise dans _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma mère m'a dit : « Tu vas finir comme ton oncle, tout seul avec _. »",
+   "pick": 1
+  },
+  {
+   "text": "Le prochain film de Denis Villeneuve : trois heures de silence et _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui flotte dans la piscine municipale en plein mois de juillet : _.",
+   "pick": 1
+  },
+  {
+   "text": "On a annulé la cabane à sucre. Coupable : _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui m'a fait quitter la secte : _.",
+   "pick": 1
+  },
+  {
+   "text": "Recette de grand-maman : un pâté chinois, mais au lieu du blé d'Inde, _.",
+   "pick": 1
+  },
+  {
+   "text": "Le dernier refuge du Québécois en crise : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le nouveau rêve québécois : un bungalow, un spa et _.",
+   "pick": 1
+  },
+  {
+   "text": "Les Français de France pensent que tout le Québec ressemble à _.",
+   "pick": 1
+  },
+  {
+   "text": "Ma ristourne Desjardins m'a permis de m'acheter _.",
+   "pick": 1
+  },
+  {
+   "text": "En 2050, les archéologues vont trouver sous le Stade olympique _.",
+   "pick": 1
+  },
+  {
+   "text": "Ce qui traîne sur la banquette arrière de tous les taxis de Montréal : _.",
+   "pick": 1
+  },
+  {
+   "text": "Le vrai nom du troisième lien : « Le tunnel vers _. »",
+   "pick": 1
+  },
+  {
+   "text": "Mon couple a survécu à _, mais pas à _.",
+   "pick": 2
+  },
+  {
+   "text": "Ce soir à Tout le monde en parle : _, puis _.",
+   "pick": 2
+  },
+  {
+   "text": "Ça commence avec _ à Laval, ça finit avec _ à l'urgence.",
+   "pick": 2
+  },
+  {
+   "text": "Le nouveau combo du casse-croûte : _ avec un extra _.",
+   "pick": 2
+  },
+  {
+   "text": "Le Québec a deux saisons : _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "Séraphin cachait _ sous _.",
+   "pick": 2
+  },
+  {
+   "text": "J'ai ramené _ du Costco. Ma blonde a ramené _.",
+   "pick": 2
+  },
+  {
+   "text": "Pour mon enterrement, je veux _ et, en musique de fond, _.",
+   "pick": 2
+  },
+  {
+   "text": "Approuvé par l'Office québécois de la langue française : _. Refusé : _.",
+   "pick": 2
+  },
+  {
+   "text": "Mononcle a combattu _ armé seulement avec _.",
+   "pick": 2
+  },
+  {
+   "text": "Ce qu'on trouve à tous les mariages gaspésiens : _ et _.",
+   "pick": 2
+  },
+  {
+   "text": "Hydro-Québec propose un deal : on te donne _ si tu nous donnes _.",
+   "pick": 2
+  },
+  {
+   "text": "Ce qui s'est passé au chalet reste au chalet : _, _ et surtout _.",
+   "pick": 3
+  },
+  {
+   "text": "La tourtière secrète de ma tante : _, _, puis on laisse mijoter avec _.",
+   "pick": 3
+  }
+ ],
+ "white": [
+  "Un cône orange.",
+  "Les nids-de-poule.",
+  "Une maquette du troisième lien.",
+  "Le tramway de Québec.",
+  "Une caisse de 24.",
+  "Un frigo sur le bord du chemin.",
+  "Le 1er juillet.",
+  "Un déménagement sans sangles.",
+  "Un BBQ sur le balcon.",
+  "Une tuque du Canadien.",
+  "Le chalet du beau-frère.",
+  "Mon cousin dans la crypto.",
+  "Une tourtière mystère.",
+  "Une ristourne de 4 $.",
+  "De l'argent Canadian Tire.",
+  "Un pot de Cheez Whiz.",
+  "Un spa dans le sous-sol.",
+  "Old Orchard.",
+  "Le casino à 6 h du matin.",
+  "Le bingo de l'église.",
+  "Du caribou.",
+  "Des testicules de pick-up.",
+  "Le service à l'auto du Tim.",
+  "Les fesses de mononcle.",
+  "Un live TikTok au Costco.",
+  "Le traversier de Sorel.",
+  "Un Westfalia en Gaspésie.",
+  "Un karaoké à Drummondville.",
+  "Un vieux Ski-Doo.",
+  "Des maringouins géants.",
+  "Des palettes volées.",
+  "Des bas blancs dans des sandales.",
+  "Du Pepsi pour déjeuner.",
+  "Une boîte de Joe Louis.",
+  "Le hockey bottine.",
+  "« Je me souviens » de rien.",
+  "Dix-huit heures sur une civière.",
+  "Un médecin de famille.",
+  "La liste d'attente.",
+  "Le yoga chaud à Outremont.",
+  "Une fusée de Beauceron.",
+  "Le pont de Québec.",
+  "Le mot « woke ».",
+  "Un inspecteur de l'OQLF.",
+  "Le mot « parking ».",
+  "Un anglo de Westmount.",
+  "Un Français de France.",
+  "Un Ontarien perdu.",
+  "Un mamelon patriotique.",
+  "De la coke au Salon du livre.",
+  "Un joint de la SQDC.",
+  "Les brownies de mononcle.",
+  "La plage d'Oka.",
+  "Les toilettes d'Osheaga.",
+  "Une boîte à savon.",
+  "La cantine de l'aréna.",
+  "Un hot-dog steamé à 2 h.",
+  "L'odeur du moulin à papier.",
+  "Les sondages Léger.",
+  "Des chaises de parterre.",
+  "Des lions en plâtre.",
+  "Une piscine verte.",
+  "Un mononcle DJ.",
+  "La Bamba au mariage.",
+  "Un slow sur du Céline.",
+  "La danse en ligne.",
+  "Le Festival western.",
+  "Un cowboy qui pleure.",
+  "Des oreilles de crisse.",
+  "De la tire sur la neige jaune.",
+  "Un sapin mort en mars.",
+  "Un goéland voleur.",
+  "L'hiver de huit mois.",
+  "Le printemps de six heures.",
+  "La gadoue.",
+  "Un banc de neige.",
+  "La remorqueuse.",
+  "La pancarte de déneigement.",
+  "Des pneus d'hiver.",
+  "Le pelletage en bobettes.",
+  "Le démarreur du voisin.",
+  "Le facteur humidex.",
+  "Un ventilateur de chez Rona.",
+  "Le « bonjour-hi ».",
+  "Le DIX30.",
+  "Le Carrefour Laval.",
+  "Gatineau, presque Ottawa.",
+  "Un Abitibien en ville.",
+  "L'arbre généalogique d'un Saguenéen.",
+  "Un Beauceron qui paie cash.",
+  "Un Madelinot.",
+  "Un Gaspésien revenu de l'Ouest.",
+  "Le Centropolis.",
+  "Un hipster en canot.",
+  "La Rive-Nord.",
+  "Un gars de Brossard.",
+  "Un gars de Québec.",
+  "Un Montréalais perdu.",
+  "Le fleuve qui sent le diesel.",
+  "Montréal-Est.",
+  "Le Salon de jeux.",
+  "La pêche blanche.",
+  "Une cabane à pêche.",
+  "Une motoneige dans le salon.",
+  "Un VTT devant l'église.",
+  "Le gros Steve de la shop.",
+  "Le Buffet des Continents.",
+  "Le gars du câble.",
+  "Une carte OPUS vide.",
+  "Le café de la caisse populaire.",
+  "La cabane à sucre.",
+  "Le pouding chômeur.",
+  "Une pizza à l'ananas.",
+  "Une poutine Michigan.",
+  "Un pâté chinois au tofu.",
+  "Une guédille à 34 $.",
+  "Un club sandwich.",
+  "Un smoked meat.",
+  "Des cretons.",
+  "Une tête fromagée.",
+  "Une tarte au sucre.",
+  "Une poutine à 4 h du matin.",
+  "Un muffin du Costco.",
+  "Des beignes de la veille.",
+  "Un Kraft Dinner.",
+  "Des sandwichs de salon funéraire.",
+  "Des pattes de cochon.",
+  "Des grenouilles du fossé.",
+  "Une fondue chinoise.",
+  "Un spaghetti d'église.",
+  "Des fèves au lard dans une tente.",
+  "Une salade de macaroni tiède.",
+  "Un gâteau Vachon écrasé.",
+  "Les doigts rouges de chips au ketchup.",
+  "Une sauce à spag.",
+  "Du jambon dans le sirop.",
+  "Une grosse brosse.",
+  "Un lendemain de Saint-Jean.",
+  "Un shooter de Jäger.",
+  "Un Bloody Caesar.",
+  "Une bière tiède.",
+  "Du vin de dépanneur.",
+  "Un Smirnoff Ice.",
+  "Une gourde de fort.",
+  "Du Baby Duck.",
+  "Un gin qui goûte le sapin.",
+  "Une IPA.",
+  "Une bière brassée dans un bain.",
+  "Un bière-pong funéraire.",
+  "Une caisse de 30 et un canot.",
+  "Le gars dans la baignoire.",
+  "Un vomi bleu.",
+  "Une flasque de caribou.",
+  "Un sacre de 45 secondes.",
+  "Tabarnak, en latin.",
+  "Un chapelet de sacres.",
+  "Un « mautadine ».",
+  "Un pet silencieux.",
+  "Le silence gênant.",
+  "Une job de bras.",
+  "Un 69 raté.",
+  "Un kit de bondage.",
+  "Une baise dans le spa.",
+  "Le pénis de mononcle.",
+  "Des bobettes perdues.",
+  "Un massage qui finit bien.",
+  "Un condom de l'Expo 67.",
+  "Un trip à trois.",
+  "Les jouets de ma mère.",
+  "Un vibrateur au propane.",
+  "Une pipe au service à l'auto.",
+  "Une éjaculation précoce.",
+  "Un fétiche de pieds.",
+  "Un club échangiste.",
+  "Une danse contact.",
+  "Un danseur nu.",
+  "Le bar de danseuses.",
+  "Une nudité au Costco.",
+  "Une photo de mes parties.",
+  "Un poil pubien.",
+  "Une ITS de Punta Cana.",
+  "Un tout-inclus.",
+  "Des préliminaires de 14 secondes.",
+  "Un orgasme simulé.",
+  "Du sexe en prolongation.",
+  "Des stats de hockey au lit.",
+  "Un sex-shop à côté d'une fromagerie.",
+  "Un godemiché en érable.",
+  "Un fouet en babiche.",
+  "Une petite vite.",
+  "Une langue collée sur un poteau.",
+  "Des seins dans la glissade d'eau.",
+  "Des fesses sur une motoneige.",
+  "Un lavement au sirop.",
+  "Un concours de t-shirts mouillés.",
+  "Un calendrier de pompiers.",
+  "Un pompier tout nu.",
+  "Mononcle en string.",
+  "Netflix et frette.",
+  "De la lingerie du Dollarama.",
+  "Une pipe pendant le hockey.",
+  "L'amour à la gaspésienne.",
+  "Des poils de dos.",
+  "Une moustache de police.",
+  "Une épilation brésilienne.",
+  "Un mononcle qui drague.",
+  "Les postes payants.",
+  "Du cybersexe.",
+  "Une érection au zumba.",
+  "Un vieux Playboy.",
+  "Un pénis gelé.",
+  "Le chum de ma mère.",
+  "Une sextape sur un Nokia.",
+  "Un plan cul.",
+  "Une photo de pénis.",
+  "Un doigt dans la souffleuse.",
+  "Un cadavre dans le coffre.",
+  "Mononcle, gelé jusqu'au printemps.",
+  "Un orignal sur le siège passager.",
+  "Un chevreuil sur le capot.",
+  "Un dentier dans la soupe.",
+  "Une scie à chaîne.",
+  "Un accident de VTT.",
+  "Une fosse septique.",
+  "Un tueur en série de Granby.",
+  "Un cercueil trop petit.",
+  "Une crémation ratée.",
+  "Les cendres de grand-papa.",
+  "Une lobotomie au tournevis.",
+  "Un rein sur Marketplace.",
+  "Le foie d'un camionneur.",
+  "La Métropolitaine.",
+  "Un Pogo mortel.",
+  "Une infection.",
+  "Un exorcisme.",
+  "Un couteau dans le dos.",
+  "Un trou dans le jardin.",
+  "Un pied dans une botte.",
+  "Un fantôme au Stade olympique.",
+  "Le Diable.",
+  "Une overdose de sirop d'érable.",
+  "Un cercueil en canot.",
+  "Un AVC au bingo.",
+  "Un BBQ qui explose.",
+  "La saison de la chasse.",
+  "Une tête d'orignal empaillée.",
+  "Un rat du métro.",
+  "Des punaises de lit.",
+  "Une coquerelle colocataire.",
+  "Un clown triste.",
+  "Du sang partout.",
+  "Une amputation à la taverne.",
+  "Des dents arrachées.",
+  "Un raton laveur enragé.",
+  "Une autopsie en direct.",
+  "Un corps sous la neige.",
+  "Une poupée hantée.",
+  "« J'ai rien contre eux, mais... »",
+  "Les commentaires de TVA Nouvelles.",
+  "Un platiste.",
+  "Un complotiste de gym.",
+  "Un gourou de la crypto.",
+  "Un coach de vie.",
+  "Du thé laxatif.",
+  "Une influenceuse qui pleure.",
+  "Un podcast de gars.",
+  "Un gars qui explique le féminisme.",
+  "Un macho qui conduit mal.",
+  "« Voyons, c'est une joke ! »",
+  "Le boss qui dit « ma belle ».",
+  "Une prime de 12 $.",
+  "Un député qui dort.",
+  "Un ministre déconnecté.",
+  "La file de la SAAQ.",
+  "Du tape gris.",
+  "Une réforme de la santé.",
+  "Un gars de la construction.",
+  "Une enveloppe brune bien épaisse.",
+  "Le beau-frère qui a eu le contrat.",
+  "Le plus bas soumissionnaire.",
+  "Un REER vidé.",
+  "Une hypothèque sur 50 ans.",
+  "Un loyer à 2 400 $.",
+  "Un proprio qui « rénove ».",
+  "Un Airbnb illégal.",
+  "Un gratteux.",
+  "Le Lotto Max.",
+  "Des boomers en Floride.",
+  "Des snowbirds.",
+  "L'héritage du chalet.",
+  "Un testament sur une napkin.",
+  "Une belle-mère qui reste trois mois.",
+  "Un parent de hockey mineur.",
+  "Un hockey-papa.",
+  "Une maman Facebook.",
+  "Le groupe Facebook du quartier.",
+  "Un boomer nostalgique.",
+  "Un millénial au sous-sol.",
+  "Un Gen Z.",
+  "Un « nice guy ».",
+  "Un ex toxique avec une guitare.",
+  "Wonderwall au feu de camp.",
+  "Une promesse électorale.",
+  "Un avocat de divorce.",
+  "Un avocat d'accidents.",
+  "Un pick-up qui tourne au ralenti.",
+  "« Je connais mes droits ! »",
+  "Un candidat municipal.",
+  "Une madame qui paie en sous noirs.",
+  "47 articles à la caisse express.",
+  "« Je veux parler au gérant. »",
+  "Une toast à l'avocat à 18 $.",
+  "Un végane.",
+  "Un gars de CrossFit.",
+  "Un gars de Tesla.",
+  "Un comptable au lit.",
+  "Une chicane politique à Noël.",
+  "Une fausse nouvelle.",
+  "Une chaîne de lettres.",
+  "L'intelligence artificielle.",
+  "Un robot qui parle joual.",
+  "Un faux compte de vedette.",
+  "Un souper chez Pôpa et Môman.",
+  "Les cotes d'écoute du Bye Bye.",
+  "Lance et compte.",
+  "Un Squid Game québécois.",
+  "Une téléréalité.",
+  "Star Académie en prison.",
+  "Survivor Québec.",
+  "Une vidéo virale.",
+  "Un gars torse nu à la météo.",
+  "Un déballage de poutine.",
+  "« Maman, il pleut blanc ! »",
+  "La Ville de Québec sur TikTok.",
+  "Un mème de la STM.",
+  "Une recette TikTok.",
+  "Un tutoriel de maquillage.",
+  "Le voisin qui filme tout.",
+  "Une chaîne YouTube de gratteux.",
+  "Une vidéo de chat.",
+  "Une story Instagram.",
+  "Un live Facebook de mononcle.",
+  "Une pub de matelas.",
+  "Un jingle de pub de meubles.",
+  "Les feux de La Ronde.",
+  "Du Cowboys Fringants au feu de camp.",
+  "Un sketch que personne a compris.",
+  "Trois ratons laveurs dans un trench-coat.",
+  "Un écureuil sur la coke.",
+  "Un castor vengeur.",
+  "Une marmotte qui en sait trop.",
+  "Un orignal en rut.",
+  "Un raton laveur.",
+  "Des outardes.",
+  "Un ours qui fait du camping.",
+  "Une mouffette.",
+  "Un huard.",
+  "Un chevreuil qui me juge.",
+  "Une tique.",
+  "Des mouches noires.",
+  "Un siffleux.",
+  "Un chat de ruelle.",
+  "Un pitbull nommé Princesse.",
+  "Un caniche habillé en Canadien.",
+  "Un goéland.",
+  "Rien. Absolument rien.",
+  "Ma dignité.",
+  "Une dépression saisonnière.",
+  "Une thérapie de couple.",
+  "Le néant.",
+  "Un cri primal.",
+  "Une poignée de main trop longue.",
+  "Les larmes d'un homme.",
+  "Une grosse fatigue.",
+  "Une mauvaise décision.",
+  "L'odeur du changement.",
+  "Un câlin de groupe.",
+  "Une crise existentielle.",
+  "Une sieste de quatre heures.",
+  "Mes problèmes d'abandon.",
+  "Mon char.",
+  "Le prix de l'essence.",
+  "Un compte conjoint.",
+  "Un divorce.",
+  "Le dernier sachet de ketchup.",
+  "Le wifi de l'hôpital.",
+  "Un mot de passe « 1234 ».",
+  "Un mullet.",
+  "Un tatouage des Nordiques.",
+  "Un tatouage en chinois.",
+  "Un ongle incarné.",
+  "Des hémorroïdes.",
+  "Un rhume d'homme.",
+  "Une gastro.",
+  "Un mal de dos.",
+  "Une jambe dans le plâtre.",
+  "Un soulier sur l'autoroute.",
+  "Un sac de chips vide.",
+  "Une grosse cicatrice.",
+  "Le tiroir à cochonneries.",
+  "Le sac de sacs.",
+  "Des Tupperware sans couvercles.",
+  "Des cuillères souvenirs.",
+  "Des bas dépareillés.",
+  "Un échange de cadeaux raté.",
+  "Une carte-cadeau Ikea.",
+  "Un abonnement au gym.",
+  "Un poster de motivation.",
+  "Un nain de jardin.",
+  "Une pierre au rein.",
+  "Mon ex.",
+  "Le nouveau chum de mon ex.",
+  "Un vieux fax.",
+  "Une télé à tube.",
+  "Un BlackBerry.",
+  "Le répondeur de grand-maman.",
+  "Une chicane de famille.",
+  "Un pacte de sang.",
+  "Mon dernier 20 $.",
+  "Une facture d'Hydro.",
+  "Une contravention.",
+  "Un remboursement d'impôt de 3 $.",
+  "Le loyer."
+ ]
+}

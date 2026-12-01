@@ -214,6 +214,10 @@ It opens on a **setup screen** where you pick the language, the card packs, the 
 
 For example: `/slideshow.html?go=1&lang=fr&packs=fr-quebec&style=vibes&rounds=3`.
 
+## All pages and settings (`/hub.html`)
+
+One page lists everything, with what you may do from where you are and a few live numbers: playing (open games, the TV screen for a code, the slideshow in French or English), cards (the card manager, and the Card Workshop for writing a card quickly on a phone), settings for this device (language, your name, the Workshop code), the server (control panel, access settings, whether you are admin) and the developer tools. The home screen links to it.
+
 ## Card Library: edit cards together, live
 
 When the host turns on **Card editing** before starting, everyone in the room gets a **Card Library** (a button in the lobby and in the game's top bar). It holds every card in the selected packs, with search and filters (black, white, changed, removed).
@@ -249,6 +253,21 @@ Keep your own cards together in a pack, then pick it in the lobby like any other
 - **Move cards between packs**: tap **Select**, pick cards (or **Select all**), then **Copy to…** one of your packs, **Move to…** another of your packs, or **Remove** them. Copying works from any pack (built-in, community or someone else's), so you can collect your favorite cards into one pack. Cards already in the target pack are skipped.
 - **Export** downloads any pack (yours, someone else's or a built-in one) as a `.json` file in the same layout as `data/packs/*.json`. **Import** turns such a file into a new pack of yours; cards that are empty, too long or repeated are skipped. **Copy to my packs** does both in one step.
 
+### Card manager (`/cards.html`)
+
+A full-window page for every pack and card, made for a computer (open it from the Workshop or the control panel).
+
+- **Packs** on the left (search, filter by language, new pack, import), **cards** in the middle, the chosen card or pack on the right.
+- **All cards** lists every card of every pack at once; **Repeats only** shows the cards found in more than one pack, with the packs they are in.
+- **Add many cards at once**: paste several lines in the box at the top of a pack. In **Auto**, lines with `_` become black cards and the others white.
+- **Select** with click, Ctrl-click and Shift-click, then copy, move or delete. Or drag the cards onto a pack on the left (hold Shift to move). Double-click a card to edit it.
+- **Share a pack** you made (open it, then **Who can change it** on the right): tick **Everyone can edit** so anyone with the Workshop code (or on your network) can change its cards, or **Copy the invite link** and send it to the people who should help; opening the link lets them add, change and delete its cards (in the card manager and the Workshop). Only you (and the admin) can rename the pack, delete it or change who can edit; **New link** makes the old one stop working, **Stop sharing** takes every right back. Shared packs show 👥.
+- **Live with others**: everyone with the page open shows at the top right (click someone to jump to the card they are on). Colored dots show who is in which pack, the card each person has selected gets their color, and while someone edits a card you see their text as they type, or what they are writing in the "write a card" box. Changes made by others (here or in the Workshop) appear at once: the list reloads and the changed cards flash. Click your own name to change how others see you.
+- **Chat** with everyone who has the page open, in the strip under the top bar. It shows the last 3 messages; **All messages** expands it to the whole conversation (and remembers that). Each message shows the pack its writer was in (click it to go there). The server keeps the last 200 messages in memory, so a page opened later sees them; a restart clears them. Press `C` to write.
+- Shortcuts: `/` search, `N` write a card, `↑`/`↓` move (Shift selects), `Enter` edit, `Ctrl A` select all, `Del` delete, `Esc` clear.
+- On your network (or with the admin password from outside) you can add, edit and delete cards in **every** pack: custom packs, community cards and the built-in packs. Anyone else with the Workshop code can change the packs made on their own device, and make an editable copy of any other.
+- Changes to a built-in pack never touch the files in `data/packs`: they are saved in `$DATA_DIR/pack-edits.json` (the `/data` volume with Docker), so updating the game keeps them. Changed packs show ✎; **Reset to the original** puts one back as it came. Games use the changed cards.
+
 Every custom pack can be picked by everyone on the server, but only the browser that made it can change it (like community cards). Exporting it is the way to keep a copy. Packs are saved in `$DATA_DIR/custom-packs.json`.
 
 ## Access from outside your network
@@ -278,6 +297,8 @@ How the server tells them apart: a connection is **LAN** when it comes from a pr
 | Pack Français (original) | FR | 56 | 180 |
 | Pack Québécois (original, adults only: joual, poutine, hiver, Bye Bye, memes d'ici, and a lot of cochonneries) | FR | 100 | 500 |
 | qc2-M (original, adults only and much rougher: gore, cul, humour noir, mèmes viraux, clichés sur Montréal, Laval et les régions, fiascos et scandales du Québec) | FR | 100 | 325 |
+| qc2-M Remix (qc2-M retravaillé : mêmes thèmes, cartes noires corrigées pour que tout s'accorde, cartes blanches de 6 mots max, une seule idée par carte, sans verbe à l'infinitif ni nom de ville tout seul) | FR | 100 | 439 |
+| AI-optimized-french quebec culture (original, adults only: culture québécoise, cul, humour noir, satire méchante des mononcles, des boomers et des institutions; cartes blanches courtes, écrites pour marcher avec presque toutes les noires) | FR | 100 | 423 |
 | Community Cards / Cartes de la communauté | EN / FR | grows as players write cards | |
 | Custom packs | EN / FR | made by players in the [Card Workshop](#custom-packs) | |
 
@@ -357,10 +378,13 @@ On Railway, Fly.io or Render, deploy from the repository (the `Dockerfile` is pi
 | `ADMIN_KEY` | | Lets you open the control panel (`/admin.html`) from outside your LAN, by entering this key. Without it, choose a password in the panel (first time: `/admin.html?pass=12341234`) |
 | `CAST_APP_ID` | | Google Cast receiver application id; shows **Cast to TV** in the lobby ([setup](#cast-it-to-a-chromecast)) |
 | `TRUST_LAN` | | Set to `off` to treat the LAN as outside too ([access](#access-from-outside-your-network)) |
+| `CARD_POSTS_PER_MINUTE` | `30` | New cards and packs one address may add per minute (the admin's card manager has no limit) |
 
 ### Control panel
 
 Open **`/admin.html`** to see every game on the server, live (refreshed every 2 seconds): games in progress, players online, TV screens, connections, uptime and memory, then one card per room with its status and round, the current black card, who has played and who everyone is waiting on, each player's score and connection, the room's settings and music, the cards left in the deck, plus **Watch** and **Copy invite** buttons.
+
+**Connections** (at the bottom) lists everyone who used the server in the last 24 hours, one line per address and browser: their name when they have one (player name in a game, name in the card manager, kept after they leave), their address and device, where they are now (a game, a TV screen, the card manager), how many requests they made (API calls, pages, errors), live messages and open connections, and the data both ways. Click a line for the full browser string and the API calls they use most. **Online only** hides the rest. It is kept in memory, so a restart clears it.
 
 It also holds the **Access** settings: the site password and the Card Workshop code ([details](#access-from-outside-your-network)).
 

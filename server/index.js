@@ -6,6 +6,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 const cards = require('./cards');
 const access = require('./access');
+const visitors = require('./visitors');
 const { RoomManager, GameError } = require('./game');
 const { driveBots } = require('./bots');
 
@@ -15,11 +16,13 @@ const server = http.createServer(app);
 const io = new Server(server, { pingInterval: 10000, pingTimeout: 20000 });
 
 app.set('trust proxy', true);
+// Counts every request per visitor, for the control panel's connection list (see visitors.js).
+app.use(visitors.http((req) => who(req), (req) => local(req)));
 // Small bodies everywhere, except a pack being imported from a file.
 const smallJson = express.json({ limit: '10kb' });
 const packJson = express.json({ limit: '2mb' });
 // (Moving or removing many cards at once sends many ids, so those get the larger limit too.)
-const BIG_BODY = /^\/api\/custom-packs\/(import|transfer|[^/]+\/cards\/remove)$/;
+const BIG_BODY = /^\/api\/(custom-packs\/(import|transfer|[^/]+\/cards\/(remove|bulk))|community\/remove)$/;
 app.use((req, res, next) => (BIG_BODY.test(req.path) ? packJson : smallJson)(req, res, next));
 // With the site password on, outside visitors reach only the pages and the password check
 // until they log in (the game itself refuses their socket too, see io.use below).
@@ -65,18 +68,23 @@ app.use(express.static(PUBLIC, {
 }));
 
 // ---------- community cards REST API ----------
-const viewerOf = (req) => String(req.get('x-device-id') || '');
+const deviceOf = (req) => { const d = String(req.get('x-device-id') || ''); return d === cards.ADMIN_OWNER ? '' : d; };
+// Who is asking. The card manager sends x-card-manager: 1; for an admin it then acts on every pack.
+const viewerOf = (req) => (req.get('x-card-manager') === '1' && adminAllowed(req) ? cards.ADMIN_OWNER : deviceOf(req));
 const sendError = (res, e) => {
-  const status = { not_found: 404, forbidden: 403, rate_limited: 429, workshop_locked: 401, too_many_attempts: 429, wrong_password: 403, password_required: 401, wrong_setup_pass: 403, setup_closed: 409 }[e.message] || 400;
+  const status = { not_found: 404, forbidden: 403, bad_invite: 403, rate_limited: 429, workshop_locked: 401, too_many_attempts: 429, wrong_password: 403, password_required: 401, wrong_setup_pass: 403, setup_closed: 409 }[e.message] || 400;
   res.status(status).json({ error: e.message });
 };
 
+// New cards and packs per address per minute (CARD_POSTS_PER_MINUTE, default 30).
+const POSTS_PER_MINUTE = Number(process.env.CARD_POSTS_PER_MINUTE) || 30;
 const recentPosts = new Map();
 function rateLimit(req) {
+  if (viewerOf(req) === cards.ADMIN_OWNER) return; // the admin's card manager (pasting many cards at once)
   const key = req.ip;
   const now = Date.now();
   const list = (recentPosts.get(key) || []).filter((t) => now - t < 60000);
-  if (list.length >= 30) throw new Error('rate_limited');
+  if (list.length >= POSTS_PER_MINUTE) throw new Error('rate_limited');
   list.push(now);
   recentPosts.set(key, list);
 }
@@ -131,21 +139,58 @@ app.get('/api/packs/:id/export', (req, res) => {
     res.set('Content-Disposition', `attachment; filename="${file}.json"`).type('json').send(JSON.stringify(pack, null, 1));
   } catch (e) { sendError(res, e); }
 });
+// ---------- card manager: live changes ----------
+// Every open card manager hears which packs changed (from the manager, the Workshop or anywhere else),
+// and reloads just those. x-mgr-sid names the manager that made the change, so it can skip its own.
+function changedPacks(req) {
+  const url = req.originalUrl.split('?')[0];
+  if (url.startsWith('/api/community')) return /\/like$/.test(url) ? [] : ['community-en', 'community-fr'];
+  if (url === '/api/custom-packs/transfer') return [req.body?.from, req.body?.to].map(String);
+  if (url === '/api/custom-packs' || url === '/api/custom-packs/import') return null; // a new pack: reload the list
+  const m = /^\/api\/(?:custom-packs|packs)\/([^/]+)/.exec(url);
+  return m ? [decodeURIComponent(m[1])] : null;
+}
+app.use(['/api/custom-packs', '/api/community', '/api/packs'], (req, res, next) => {
+  if (req.method === 'GET') return next();
+  res.on('finish', () => {
+    if (res.statusCode >= 400) return;
+    const packs = changedPacks(req);
+    if (packs && !packs.length) return;
+    const by = String(req.get('x-mgr-sid') || '').slice(0, 40);
+    io.to('mgr').emit('mgr:changed', { packs, by, name: managers.get(by)?.name || '' });
+  });
+  next();
+});
+
+// Built-in packs: the admin's changes are kept in $DATA_DIR/pack-edits.json; this puts one back as shipped.
+app.post('/api/packs/:id/reset', requireWorkshop, (req, res) => {
+  try { cards.resetBuiltin(req.params.id, viewerOf(req)); res.json(cards.listPacks(viewerOf(req)).find((p) => p.id === req.params.id)); } catch (e) { sendError(res, e); }
+});
 app.post('/api/custom-packs', requireWorkshop, (req, res) => {
   try {
     rateLimit(req);
     const { name, lang, author } = req.body || {};
-    res.status(201).json(cards.createPack({ name, lang, author, ownerId: viewerOf(req) }));
+    res.status(201).json(cards.createPack({ name, lang, author, ownerId: deviceOf(req) }));
   } catch (e) { sendError(res, e); }
 });
 app.post('/api/custom-packs/import', requireWorkshop, (req, res) => {
   try {
     rateLimit(req);
-    res.status(201).json(cards.importPack(req.body?.pack, { author: req.body?.author, ownerId: viewerOf(req) }));
+    res.status(201).json(cards.importPack(req.body?.pack, { author: req.body?.author, ownerId: deviceOf(req) }));
   } catch (e) { sendError(res, e); }
 });
 app.patch('/api/custom-packs/:id', requireWorkshop, (req, res) => {
-  try { res.json(cards.updatePack(req.params.id, { name: req.body?.name, lang: req.body?.lang }, viewerOf(req))); } catch (e) { sendError(res, e); }
+  try { res.json(cards.updatePack(req.params.id, { name: req.body?.name, lang: req.body?.lang, editAll: req.body?.editAll }, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+// Sharing a pack: a new invite link (maker), opening it (anyone with Workshop access), stopping (maker).
+app.post('/api/custom-packs/:id/invite', requireWorkshop, (req, res) => {
+  try { res.json(cards.makeInvite(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/:id/join', requireWorkshop, (req, res) => {
+  try { res.json(cards.joinInvite(req.params.id, req.body?.token, deviceOf(req))); } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/:id/unshare', requireWorkshop, (req, res) => {
+  try { res.json(cards.stopSharing(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
 app.delete('/api/custom-packs/:id', requireWorkshop, (req, res) => {
   try { cards.deletePack(req.params.id, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
@@ -155,6 +200,13 @@ app.post('/api/custom-packs/:id/cards', requireWorkshop, (req, res) => {
     rateLimit(req);
     const { type, text, author } = req.body || {};
     res.status(201).json(cards.addPackCard(req.params.id, { type, text, author }, viewerOf(req)));
+  } catch (e) { sendError(res, e); }
+});
+app.post('/api/custom-packs/:id/cards/bulk', requireWorkshop, (req, res) => {
+  try {
+    rateLimit(req);
+    const { type, lines, author } = req.body || {};
+    res.status(201).json(cards.addPackCards(req.params.id, { type, lines, author }, viewerOf(req)));
   } catch (e) { sendError(res, e); }
 });
 app.post('/api/custom-packs/transfer', requireWorkshop, (req, res) => {
@@ -200,7 +252,7 @@ app.get('/api/community', (req, res) => {
 app.post('/api/community', requireWorkshop, (req, res) => {
   try {
     rateLimit(req);
-    const card = cards.addCommunityCard({ ...req.body, authorId: viewerOf(req) });
+    const card = cards.addCommunityCard({ ...req.body, authorId: deviceOf(req) });
     res.status(201).json(card);
   } catch (e) { sendError(res, e); }
 });
@@ -209,8 +261,40 @@ app.delete('/api/community/:id', requireWorkshop, (req, res) => {
   try { cards.deleteCommunityCard(req.params.id, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
 });
 
+app.patch('/api/community/:id', requireWorkshop, (req, res) => {
+  try { res.json(cards.editCommunityCard(req.params.id, req.body?.text, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+app.post('/api/community/remove', requireWorkshop, (req, res) => {
+  try { res.json(cards.deleteCommunityCards(req.body?.cardIds, viewerOf(req))); } catch (e) { sendError(res, e); }
+});
+// What the card manager may do from here: admin = every pack and community card, workshop = write at all.
+app.get('/api/manager', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try { res.json({ admin: adminAllowed(req), workshop: workshopAllowed(req) }); } catch (e) { sendError(res, e); }
+});
+// The "all pages" page (/hub.html): what is there, what this visitor may do, and a few live numbers.
+// Settings that only the admin should see (the Workshop code) are left out for everyone else.
+app.get('/api/hub', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const admin = adminAllowed(req);
+    const list = cards.listPacks();
+    const all = [...rooms.rooms.values()];
+    res.json({
+      local: local(req), admin, workshop: workshopAllowed(req),
+      setupOpen: admin && access.setupOpen(), adminFromEnv: !!process.env.ADMIN_KEY,
+      passwordOn: access.passwordOn(), workshopOn: access.workshopOn(), workshopCode: admin ? access.workshopCode() : undefined,
+      dev: DEV_OPEN || !!DEV_KEY, devKeyRequired: !!DEV_KEY,
+      packs: list.length, cards: list.reduce((n, p) => n + p.black + p.white, 0),
+      managers: managers.size, chat: chat.length,
+      publicGames: rooms.listPublic().length,
+      activeGames: all.filter((r) => r.phase !== 'lobby' && r.phase !== 'gameOver').length,
+      ...(admin ? { rooms: all.length, uptime: Date.now() - startedAt } : {}),
+    });
+  } catch (e) { sendError(res, e); }
+});
 app.post('/api/community/:id/like', requireWorkshop, (req, res) => {
-  try { res.json(cards.toggleLike(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
+  try { res.json(cards.toggleLike(req.params.id, deviceOf(req))); } catch (e) { sendError(res, e); }
 });
 
 app.get('/healthz', (req, res) => res.send('ok'));
@@ -274,8 +358,19 @@ app.get('/api/admin/status', (req, res) => {
       production: process.env.NODE_ENV === 'production',
     },
     rooms: list,
+    connections: visitors.list(socketInfo, visitors.keyOf(who(req), req.get('user-agent'))),
   });
 });
+// Who is behind a live connection: their name (in a game, or in the card manager) and where they are.
+function socketInfo(id) {
+  const s = io.sockets.sockets.get(id);
+  if (!s) return null;
+  const room = rooms.get(s.data.code);
+  const player = room?.players.get(s.data.playerId);
+  const manager = managers.get(id);
+  const where = player ? `game ${room.code}` : s.data.watch ? `TV ${s.data.watch}` : manager ? 'card manager' : 'home';
+  return { name: player?.name || manager?.name || '', where };
+}
 app.get('/api/admin/access', (req, res) => {
   res.set('Cache-Control', 'no-store');
   if (!adminAllowed(req)) return adminDenied(res);
@@ -337,7 +432,20 @@ io.use((socket, next) => {
   next(new Error('password_required'));
 });
 
+// Who has the card manager open, and what each one is on: the pack they look at, the card they have
+// selected, and the text they are typing (an inline edit or the "write a card" box).
+const managers = new Map(); // socket id -> { id, name, view, focus, sel, editing, draft, writing }
+const clip = (v, n) => (typeof v === 'string' ? v.slice(0, n) : '');
+const sendManagers = () => io.to('mgr').emit('mgr:people', [...managers.values()]);
+// The card manager's chat: the last messages, kept in memory (a restart clears them).
+const CHAT_KEEP = 200;
+const chat = [];
+const chatTimes = new Map(); // socket id -> times of its last messages (at most 5 per 5 seconds)
+
 io.on('connection', (socket) => {
+  const { headers: hsHeaders } = socket.handshake;
+  const hsRemote = socket.conn.remoteAddress || socket.handshake.address;
+  try { visitors.socket(socket, access.clientAddress(hsHeaders, hsRemote), hsHeaders['user-agent'], access.isLocal(hsHeaders, hsRemote)); } catch { /* not counted */ }
   const watchOnly = socket.data.watchOnly; // kept here: leaving a room resets socket.data
   if (watchOnly) {
     socket.use(([event, payload], next) => (event === 'room:watch' && String(payload?.code || '').toUpperCase() === watchOnly ? next() : next(new Error('forbidden'))));
@@ -488,7 +596,37 @@ io.on('connection', (socket) => {
     if (targetSocket) { targetSocket.data = { dev: targetSocket.data.dev }; targetSocket.emit('kicked', { reason: 'kicked' }); }
   });
 
+  socket.on('mgr:state', (p = {}) => {
+    if (!p || typeof p !== 'object') return;
+    const name = clip(p.name, 24).trim() || 'Someone';
+    if (!managers.has(socket.id)) { socket.join('mgr'); socket.emit('mgr:chatlog', chat); }
+    managers.set(socket.id, {
+      id: socket.id, name, view: clip(p.view, 80), focus: clip(p.focus, 160), sel: Math.max(0, Math.min(9999, Number(p.sel) || 0)),
+      editing: clip(p.editing, 160), draft: clip(p.draft, 160), writing: clip(p.writing, 160),
+    });
+    sendManagers();
+  });
+  socket.on('mgr:chat', (p = {}) => {
+    const me = managers.get(socket.id);
+    const text = clip(typeof p?.text === 'string' ? p.text.replace(/\s+/g, ' ').trim() : '', 300).trim();
+    if (!me || !text) return;
+    const now = Date.now();
+    const times = (chatTimes.get(socket.id) || []).filter((x) => now - x < 5000);
+    if (times.length >= 5) { socket.emit('mgr:chaterror', 'rate_limited'); return; }
+    times.push(now);
+    chatTimes.set(socket.id, times);
+    const msg = { id: crypto.randomUUID(), name: me.name, text, at: now, view: me.view };
+    chat.push(msg);
+    if (chat.length > CHAT_KEEP) chat.splice(0, chat.length - CHAT_KEEP);
+    io.to('mgr').emit('mgr:chat', msg);
+  });
+  socket.on('mgr:leave', () => {
+    if (managers.delete(socket.id)) { socket.leave('mgr'); sendManagers(); }
+  });
+
   socket.on('disconnect', () => {
+    chatTimes.delete(socket.id);
+    if (managers.delete(socket.id)) sendManagers();
     const watched = rooms.get(socket.data.watch);
     if (watched) broadcast(watched);
     const room = rooms.get(socket.data.code);
