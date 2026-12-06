@@ -274,6 +274,17 @@ label.lbl { display: block; font-size: 13px; color: var(--muted); font-weight: 7
   font-weight: 800; font-size: 14px;
 }
 .score-pill .avatar { width: 26px; height: 26px; font-size: 12px; }
+/* Dump & Trade vote, in the game's top bar */
+.dump-pill {
+  display: flex; align-items: center; gap: 6px; background: var(--panel); border-radius: 999px; padding: 7px 12px; border: 1px solid var(--line);
+  font-weight: 800; font-size: 13px; white-space: nowrap; transition: background .2s, color .2s, opacity .2s;
+}
+.dump-pill .ic { font-size: 15px; line-height: 1; }
+.dump-pill b { font-variant-numeric: tabular-nums; }
+.dump-pill.wait { opacity: .55; }
+.dump-pill.on { background: var(--accent); color: #111; border-color: transparent; }
+.dump-pill.hidden { display: none; }
+@media (max-width: 520px) { .dump-pill .lbl { display: none; } }
 .score-pill.bump { animation: bump .6s var(--ease); }
 @keyframes bump { 40% { transform: scale(1.25); background: var(--accent); color: #111; } }
 

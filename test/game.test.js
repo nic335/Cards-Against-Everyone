@@ -1053,3 +1053,51 @@ test('card manager: a card can be turned from an answer into a prompt and back',
   const ct = (await call('PATCH', `/api/community/${cc.id}`, { text: 'A community _ to turn.', type: 'black' })).body;
   assert.deepStrictEqual([ct.type, ct.pick], ['black', 1]);
 });
+
+test('dump & trade: every N rounds, everyone votes, every hand is replaced', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('DUMP', 'en', () => {});
+  const a = room.addPlayer('A');
+  const b = room.addPlayer('B');
+  const c = room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0, dumpTrade: 2 });
+  assert.strictEqual(room.settings.dumpTrade, 2);
+  room.start(a.id);
+  assert.strictEqual(room.round, 1);
+  assert.strictEqual(room.viewFor(a.id).dump.readyIn, 1);
+  assert.throws(() => room.voteDump(a.id), /dump_not_yet/);
+
+  room.newRound(); // round 2: the vote opens
+  assert.strictEqual(room.viewFor(a.id).dump.readyIn, 0);
+  const before = Object.fromEntries([a, b, c].map((p) => [p.id, p.hand.map((x) => x.text)]));
+  assert.strictEqual(room.voteDump(a.id), false);
+  room.voteDump(b.id);
+  room.voteDump(b.id, false); // taking a vote back
+  room.voteDump(b.id);
+  assert.deepStrictEqual(room.viewFor(c.id).dump.votes.sort(), [a.id, b.id].sort());
+  assert.strictEqual(room.viewFor(c.id).dump.needed, 3);
+  assert.strictEqual(room.dumpCount, 0, 'not until everyone voted');
+
+  assert.strictEqual(room.voteDump(c.id), true, 'the last vote reports the swap');
+  const v = room.viewFor(a.id).dump;
+  assert.strictEqual(v.count, 1);
+  assert.deepStrictEqual(v.votes, []);
+  assert.strictEqual(v.readyIn, 2, 'counts again from this round');
+  for (const p of [a, b, c]) {
+    assert.strictEqual(p.hand.length, before[p.id].length, 'same hand size');
+    assert.ok(!p.hand.some((x) => before[p.id].includes(x.text)), 'all new cards');
+  }
+
+  // A holdout who drops out no longer blocks the vote.
+  room.newRound(); room.newRound(); // round 4
+  room.voteDump(a.id);
+  room.voteDump(b.id);
+  room.setConnected(c.id, false);
+  assert.strictEqual(room.dumpCount, 2);
+
+  // Off: refused, and not in the view.
+  room.settings.dumpTrade = 0;
+  assert.throws(() => room.voteDump(a.id), /not_allowed/);
+  assert.strictEqual(room.viewFor(a.id).dump, null);
+  room.destroy();
+});

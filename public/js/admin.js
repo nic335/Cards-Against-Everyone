@@ -225,7 +225,7 @@ function room(r, now) {
   const pills = [
     ...s.packs.map((name) => `<span class="on">${esc(name)}</span>`),
     `<span>to ${s.scoreToWin} pts</span>`, `<span>max ${s.maxPlayers} players</span>`, `<span>${s.handSize} cards</span>`, `<span>${s.blanks} blanks</span>`,
-    `<span class="${s.rando ? 'on' : ''}">Rando ${s.rando ? 'on' : 'off'}</span>`, `<span class="${s.redraw ? 'on' : ''}">Reboot ${s.redraw ? 'on' : 'off'}</span>`,
+    `<span class="${s.rando ? 'on' : ''}">Rando ${s.rando ? 'on' : 'off'}</span>`, `<span class="${s.redraw ? 'on' : ''}">Reboot ${s.redraw ? 'on' : 'off'}</span>`, `<span class="${s.dumpTrade ? 'on' : ''}">Dump & Trade ${s.dumpTrade ? `every ${s.dumpTrade}` : 'off'}</span>`,
     `<span class="${s.public ? 'on' : ''}">${s.public ? 'Public' : 'Private'}</span>`,
     `<span class="${s.cardEditing ? 'on' : ''}">Card editing ${s.cardEditing ? 'on' : 'off'}</span>`,
     `<span class="on">♪ ${esc(STYLE_NAMES[s.musicStyle] || s.musicStyle)}</span>`,
