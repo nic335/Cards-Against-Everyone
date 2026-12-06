@@ -963,3 +963,93 @@ test('control panel system monitor and address forms', async () => {
   const listed = lan.connections.find((c) => c.you);
   assert.ok(listed.family && listed.scope && listed.v6, 'connections carry both forms');
 });
+
+test('card usage: plays, wins and combinations are counted, and follow an edited card', async () => {
+  const stats = require('../server/stats');
+  const { Room } = require('../server/game');
+  stats.reset();
+  const room = new Room('STAT', 'en', () => {});
+  const a = room.addPlayer('A');
+  room.addPlayer('B');
+  room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(a.id);
+  const playRound = () => {
+    const czar = room.czarId;
+    for (const p of room.players.values()) {
+      if (p.id === czar) continue;
+      room.submit(p.id, p.hand.slice(0, room.black.pick).map((c) => c.id));
+    }
+    for (const s of room.submissions) room.reveal(czar, s.id);
+    const win = room.submissions[0];
+    const played = { black: room.black.text, cards: win.cards.map((c) => c.text), all: room.submissions.map((s) => s.cards.map((c) => c.text)) };
+    room.pickWinner(czar, win.id);
+    return played;
+  };
+  const r1 = playRound();
+  const b = stats.usage('black', r1.black);
+  assert.strictEqual(b.shown, 1);
+  assert.strictEqual(b.rounds, 1);
+  assert.strictEqual(b.played, 2);
+  assert.strictEqual(b.combos.length, 2);
+  assert.ok(b.combos.some((x) => x.wins === 1 && x.whites.join('|') === r1.cards.join('|')));
+  const w = stats.usage('white', r1.cards[0]);
+  assert.strictEqual(w.played, 1);
+  assert.strictEqual(w.wins, 1);
+  assert.ok(w.dealt >= 1);
+  assert.strictEqual(w.combos[0].black, r1.black);
+  // The same combination again counts twice.
+  stats.round({ text: r1.black }, [{ cards: r1.cards.map((text) => ({ text })), won: false }]);
+  const again = stats.usage('black', r1.black).combos.find((x) => x.whites.join('|') === r1.cards.join('|'));
+  assert.strictEqual(again.n, 2);
+  assert.strictEqual(again.wins, 1);
+  // An edited card keeps its history.
+  stats.rename('white', r1.cards[0], 'A brand new answer.');
+  assert.strictEqual(stats.usage('white', 'a brand new answer.').played, 2);
+  assert.strictEqual(stats.usage('white', r1.cards[0]).played, 0);
+  assert.ok(stats.usage('black', r1.black).combos.some((x) => x.whites.includes('A brand new answer.')));
+  assert.ok(stats.summary().cards[stats.keyOf('black', r1.black)][0] >= 3);
+  room.destroy();
+  // Simulated players: nothing is counted.
+  stats.reset();
+  const sim = new Room('SIM', 'en', () => {});
+  const h = sim.addPlayer('H');
+  sim.addSimBot(); sim.addSimBot();
+  sim.updateSettings(h.id, { ...sim.settings, packs: ['en-base'], blanks: 0 });
+  sim.start(h.id);
+  assert.deepStrictEqual(stats.summary().cards, {});
+  sim.destroy();
+  // Over HTTP.
+  const res = await (await fetch(`${URL}/api/card-stats?type=black&text=${encodeURIComponent('Nothing _ here')}`)).json();
+  assert.strictEqual(res.played, 0);
+  assert.deepStrictEqual(res.combos, []);
+  assert.ok((await (await fetch(`${URL}/api/card-stats/summary`)).json()).cards);
+});
+test('card manager: a card can be turned from an answer into a prompt and back', async () => {
+  const admin = { 'content-type': 'application/json', 'x-device-id': 'type-test-0001', 'x-card-manager': '1' };
+  const call = async (method, url, body) => { const r = await fetch(`${URL}${url}`, { method, headers: admin, body: body && JSON.stringify(body) }); return { status: r.status, body: await r.json().catch(() => ({})) }; };
+  // Custom pack.
+  const pack = (await call('POST', '/api/custom-packs', { name: 'Type switch', lang: 'en' })).body;
+  const added = (await call('POST', `/api/custom-packs/${pack.id}/cards/bulk`, { type: 'white', lines: ['A lonely answer.'] })).body.added[0];
+  const url = `/api/custom-packs/${pack.id}/cards/${added.id}`;
+  assert.strictEqual((await call('PATCH', url, { text: 'A lonely answer.', type: 'black' })).body.error, 'needs_blank');
+  const black = (await call('PATCH', url, { text: 'A lonely _.', type: 'black' })).body;
+  assert.deepStrictEqual([black.type, black.pick, black.text], ['black', 1, 'A lonely _.']);
+  assert.strictEqual((await call('PATCH', url, { text: 'A lonely _.', type: 'white' })).body.error, 'answer_blank');
+  const white = (await call('PATCH', url, { text: 'A lonely answer again.', type: 'white' })).body;
+  assert.deepStrictEqual([white.type, white.pick], ['white', undefined]);
+  // Built-in pack: a shipped card becomes a new card of the other type; reset puts it back.
+  const before = (await call('GET', '/api/packs/en-2000s')).body;
+  const w = before.cards.find((c) => c.type === 'white');
+  const turned = (await call('PATCH', `/api/custom-packs/en-2000s/cards/${w.id}`, { text: `${w.text.replace(/.$/, '')} and _.`, type: 'black' })).body;
+  assert.strictEqual(turned.type, 'black');
+  const after = (await call('GET', '/api/packs/en-2000s')).body;
+  assert.strictEqual(after.cards.length, before.cards.length);
+  assert.ok(after.cards.some((c) => c.id === turned.id && c.type === 'black'));
+  assert.ok(!after.cards.some((c) => c.type === 'white' && c.text === w.text));
+  assert.strictEqual((await call('POST', '/api/packs/en-2000s/reset', {})).status, 200);
+  // Community card.
+  const cc = (await call('POST', '/api/community', { type: 'white', text: 'A community answer to turn.', lang: 'en' })).body;
+  const ct = (await call('PATCH', `/api/community/${cc.id}`, { text: 'A community _ to turn.', type: 'black' })).body;
+  assert.deepStrictEqual([ct.type, ct.pick], ['black', 1]);
+});

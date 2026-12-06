@@ -5,6 +5,7 @@ const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
 const cards = require('./cards');
+const stats = require('./stats');
 const access = require('./access');
 const visitors = require('./visitors');
 const monitorMod = require('./monitor');
@@ -130,6 +131,15 @@ app.post('/api/workshop/unlock', (req, res) => {
 
 // ---------- card packs ----------
 app.get('/api/packs', (req, res) => res.json(cards.listPacks(viewerOf(req))));
+stats.init(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+// Card usage (see stats.js): one card's numbers and the combinations it was played in, or the summary of all.
+app.get('/api/card-stats', (req, res) => {
+  const type = req.query.type === 'black' ? 'black' : 'white';
+  const text = String(req.query.text || '').slice(0, 400);
+  if (!text.trim()) return res.status(400).json({ error: 'invalid' });
+  res.json(stats.usage(type, text, Math.min(500, Number(req.query.limit) || 200)));
+});
+app.get('/api/card-stats/summary', (req, res) => res.json(stats.summary()));
 app.get('/api/packs/:id', (req, res) => {
   try { res.json(cards.getPack(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
@@ -221,7 +231,7 @@ app.post('/api/custom-packs/:id/cards/remove', requireWorkshop, (req, res) => {
   try { res.json(cards.removePackCards(req.params.id, req.body?.cardIds, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
 app.patch('/api/custom-packs/:id/cards/:cardId', requireWorkshop, (req, res) => {
-  try { res.json(cards.editPackCard(req.params.id, req.params.cardId, req.body?.text, viewerOf(req))); } catch (e) { sendError(res, e); }
+  try { res.json(cards.editPackCard(req.params.id, req.params.cardId, req.body?.text, viewerOf(req), req.body?.type)); } catch (e) { sendError(res, e); }
 });
 app.delete('/api/custom-packs/:id/cards/:cardId', requireWorkshop, (req, res) => {
   try { cards.removePackCard(req.params.id, req.params.cardId, viewerOf(req)); res.status(204).end(); } catch (e) { sendError(res, e); }
@@ -263,7 +273,7 @@ app.delete('/api/community/:id', requireWorkshop, (req, res) => {
 });
 
 app.patch('/api/community/:id', requireWorkshop, (req, res) => {
-  try { res.json(cards.editCommunityCard(req.params.id, req.body?.text, viewerOf(req))); } catch (e) { sendError(res, e); }
+  try { res.json(cards.editCommunityCard(req.params.id, req.body?.text, viewerOf(req), req.body?.type)); } catch (e) { sendError(res, e); }
 });
 app.post('/api/community/remove', requireWorkshop, (req, res) => {
   try { res.json(cards.deleteCommunityCards(req.body?.cardIds, viewerOf(req))); } catch (e) { sendError(res, e); }
@@ -650,7 +660,7 @@ io.on('connection', (socket) => {
 // Docker stops the server with SIGTERM: save what's pending and exit at once (as PID 1, Node
 // would otherwise ignore it and Docker would kill it 10 seconds later).
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => { cards.flush(); process.exit(0); });
+  process.on(signal, () => { cards.flush(); stats.flush(); process.exit(0); });
 }
 
 server.listen(PORT, () => {

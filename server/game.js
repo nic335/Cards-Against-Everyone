@@ -1,5 +1,6 @@
 const crypto = require('crypto');
 const cards = require('./cards');
+const stats = require('./stats');
 const { RoomLibrary } = require('./library');
 
 const RANDO_ID = 'rando';
@@ -295,10 +296,14 @@ class Room {
       });
       this.order.push(RANDO_ID);
     }
+    if (this.tracked) stats.gameStarted();
     for (const p of this.players.values()) if (!p.isBot) this.fillHand(p);
     this.czarIndex = -1;
     this.newRound();
   }
+
+  // Card usage is recorded for real games only, not for a dev's simulated players.
+  get tracked() { return ![...this.players.values()].some((p) => p.sim); }
 
   drawWhite() {
     const c = this.whiteDeck.take();
@@ -341,11 +346,14 @@ class Room {
 
   fillHand(p, size = this.settings.handSize) {
     if (!this.whiteDeck) return;
+    const drawn = [];
     while (p.hand.length < size) {
       const c = this.drawWhite();
       if (!c) break;
       p.hand.push(c);
+      drawn.push(c);
     }
+    if (drawn.length && this.tracked) stats.dealt(drawn);
   }
 
   newRound() {
@@ -368,6 +376,7 @@ class Room {
     if (!this.blackDeck.draw.length) this.seenBlack.clear(); // every prompt was shown: start a fresh cycle
     this.black = this.blackDeck.take();
     this.seenBlack.add(this.black.text.toLowerCase());
+    if (this.tracked) stats.shown(this.black);
     this.round += 1;
     this.submissions = [];
     this.focusSub = null;
@@ -467,6 +476,7 @@ class Room {
     if (winner) winner.score += 1;
     this.winner = { submissionId: s.id, playerId: s.playerId, name: winner?.name || '?' };
     this.history.push({ black: this.black, cards: s.cards.map((c) => c.text), name: this.winner.name });
+    if (this.tracked) stats.round(this.black, this.submissions.map((sub) => ({ cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })));
     for (const sub of this.submissions) this.discardWhite(sub.cards);
     if (winner && winner.score >= this.settings.scoreToWin) {
       this.endGame(winner.id);
@@ -492,6 +502,7 @@ class Room {
     if (!p || p.submitted || playerId === this.czarId) throw new GameError('not_allowed');
     if (p.score < 1) throw new GameError('no_points');
     p.score -= 1;
+    if (this.tracked) stats.traded(p.hand);
     this.discardWhite(p.hand);
     const size = p.hand.length;
     p.hand = [];
