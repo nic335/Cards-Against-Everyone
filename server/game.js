@@ -53,6 +53,7 @@ class Room {
       blanks: 5,
       rando: false,
       redraw: true,
+      dumpTrade: 0, // Dump & Trade: every this many rounds, everyone may vote to swap their hand (0 = off)
       cardEditing: false,
       musicStyle: 'classic',
       maxPlayers: 10,
@@ -81,6 +82,9 @@ class Room {
     this.gameWinnerId = null;
     this.history = [];
     this.nextCardId = 1;
+    this.dumpVotes = new Set(); // players who voted for a Dump & Trade
+    this.lastDump = 0; // round of the last Dump & Trade (0 = none yet)
+    this.dumpCount = 0;
     for (const p of this.players.values()) { p.score = 0; p.hand = []; p.submitted = null; }
   }
 
@@ -171,6 +175,7 @@ class Room {
       else if (!this.timers.host && !this.players.get(this.hostId)?.connected) this.hostId = playerId;
     }
     this.checkAllSubmitted();
+    this.checkDump();
     this.touch();
   }
 
@@ -188,6 +193,7 @@ class Room {
     this.discardWhite(p.hand);
     this.library.leave(playerId);
     this.players.delete(playerId);
+    this.dumpVotes.delete(playerId);
     this.order = this.order.filter((id) => id !== playerId);
     if (this.hostId === playerId) { clearTimeout(this.timers.host); delete this.timers.host; this.hostId = null; this.reassignHost(); }
     const humansLeft = [...this.players.values()].filter((x) => !x.isBot).length;
@@ -203,6 +209,7 @@ class Room {
         else this.checkAllSubmitted();
       }
     }
+    if (['playing', 'judging', 'roundEnd'].includes(this.phase)) this.checkDump();
     this.touch();
   }
 
@@ -224,6 +231,7 @@ class Room {
       maxPlayers: clampInt(s.maxPlayers, 3, MAX_PLAYERS, this.settings.maxPlayers),
       rando: s.rando === undefined ? this.settings.rando : !!s.rando,
       redraw: s.redraw === undefined ? this.settings.redraw : !!s.redraw,
+      dumpTrade: clampInt(s.dumpTrade, 0, 20, this.settings.dumpTrade),
       cardEditing: s.cardEditing === undefined ? this.settings.cardEditing : !!s.cardEditing,
       musicStyle: MUSIC_STYLES.includes(s.musicStyle) ? s.musicStyle : this.settings.musicStyle,
       public: this.settings.public, // changed with setPublic, at any time
@@ -499,6 +507,47 @@ class Room {
     this.touch();
   }
 
+  // ---------- Dump & Trade ----------
+  // Every `dumpTrade` rounds (counted from the start or the last one), players may vote to throw away
+  // their whole hand and draw new cards. It happens once every connected player voted, for everyone at once.
+  dumpVoters() { return this.activePlayers().filter((p) => !p.isBot && !p.sim && p.connected); }
+  dumpReadyIn() {
+    const every = this.settings.dumpTrade;
+    return every ? Math.max(0, this.lastDump + every - this.round) : null;
+  }
+
+  voteDump(playerId, on = true) {
+    if (!this.settings.dumpTrade) throw new GameError('not_allowed');
+    if (!['playing', 'judging', 'roundEnd'].includes(this.phase)) throw new GameError('wrong_phase');
+    if (this.dumpReadyIn() > 0) throw new GameError('dump_not_yet');
+    const p = this.players.get(playerId);
+    if (!p || p.isBot || p.sim) throw new GameError('not_allowed');
+    if (on) this.dumpVotes.add(playerId); else this.dumpVotes.delete(playerId);
+    const done = this.checkDump();
+    this.touch();
+    return done;
+  }
+
+  checkDump() {
+    if (!this.dumpVotes.size || this.dumpReadyIn() !== 0) return false;
+    const voters = this.dumpVoters();
+    if (!voters.length || !voters.every((p) => this.dumpVotes.has(p.id))) return false;
+    // New cards are drawn before the old ones go back, so nobody gets their own cards again.
+    const old = [];
+    for (const p of this.players.values()) {
+      if (p.isBot || !p.hand.length) continue;
+      const size = p.hand.length;
+      old.push(...p.hand);
+      p.hand = [];
+      this.fillHand(p, size);
+    }
+    this.discardWhite(old);
+    this.dumpVotes.clear();
+    this.lastDump = this.round;
+    this.dumpCount += 1;
+    return true;
+  }
+
   abortRound() {
     if (this.phase !== 'playing' && this.phase !== 'judging') return;
     for (const s of this.submissions) {
@@ -621,6 +670,15 @@ class Room {
       screens: this.screens,
       simSpeed: this.simSpeed,
       focusSub: this.phase === 'judging' ? this.focusSub : null,
+      dump: this.settings.dumpTrade && this.phase !== 'lobby' ? (() => {
+        const voters = this.dumpVoters();
+        return {
+          readyIn: this.dumpReadyIn(),
+          votes: voters.filter((p) => this.dumpVotes.has(p.id)).map((p) => p.id),
+          needed: voters.length,
+          count: this.dumpCount,
+        };
+      })() : null,
       players: this.activePlayers().map((p) => ({
         id: p.id, name: p.name, score: p.score, connected: p.connected, isBot: !!p.isBot, sim: !!p.sim,
         submitted: !!p.submitted, pending: pending.has(p.id),

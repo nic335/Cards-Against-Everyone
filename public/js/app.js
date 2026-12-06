@@ -312,6 +312,21 @@ function effects() {
   const meId = state.me?.id;
   if (state.players.length > p.players.length) audio.sfx('pop');
   if (current?.key === 'library' && p.phase === 'lobby' && state.phase === 'playing') { toast(t('gameStartedLib')); vibrate([30, 40, 30]); }
+  if (state.dump && p.dump) {
+    if (state.dump.count > p.dump.count) {
+      if (!WATCH) toast(t('dumpDone'));
+      audio.sfx('deal');
+      vibrate([30, 40, 30, 40, 60]);
+    } else {
+      const nameById = (id) => state.players.find((x) => x.id === id)?.name || '?';
+      for (const id of state.dump.votes) {
+        if (!p.dump.votes.includes(id) && id !== meId) { toast(t('dumpVoted', nameById(id), state.dump.votes.length, state.dump.needed)); audio.sfx('tap'); }
+      }
+      for (const id of p.dump.votes) {
+        if (!state.dump.votes.includes(id) && id !== meId && state.players.some((x) => x.id === id && x.connected)) toast(t('dumpUnvoted', nameById(id)));
+      }
+    }
+  }
   if (state.phase === 'playing' && state.round !== p.round) {
     audio.sfx('deal');
     if (state.czarId === meId) { audio.sfx('czar'); vibrate([30, 60, 30]); }
@@ -656,8 +671,8 @@ function Lobby() {
       ['English', packs.filter((p) => !p.community && !p.custom && p.lang === 'en')],
       ['Français', packs.filter((p) => !p.community && !p.custom && p.lang === 'fr')],
     ].filter(([, list]) => list.length);
-    const stepper = (key, min, max) => `<div class="stepper">
-        <button ${dis} data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}">−</button><span>${s[key]}</span>
+    const stepper = (key, min, max, fmt = (v) => v) => `<div class="stepper">
+        <button ${dis} data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}">−</button><span>${esc(String(fmt(s[key])))}</span>
         <button ${dis} data-step="${key}" data-d="1" data-min="${min}" data-max="${max}">+</button></div>`;
     const sw = (key) => `<label class="switch"><input type="checkbox" ${dis} data-switch="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
     const box = $('#settings', el);
@@ -672,6 +687,7 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('blanks'))}</b></div>${stepper('blanks', 0, 50)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('dumpTrade'))}</b><small>${esc(t('dumpTradeDesc'))}</small></div>${stepper('dumpTrade', 0, 20, (v) => (v ? t('everyN', v) : t('off')))}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>
         <label class="switch"><input type="checkbox" ${dis} data-public ${s.public ? 'checked' : ''}><span></span></label></div>
       <div class="setting"><div class="s-label"><b>${esc(t('cardEditing'))}</b><small>${esc(t('cardEditingDesc'))}</small></div>${sw('cardEditing')}</div>
@@ -690,7 +706,7 @@ function Lobby() {
     box.querySelectorAll('[data-step]').forEach((b) => {
       b.onclick = () => {
         const k = b.dataset.step;
-        const v = Math.min(+b.dataset.max, Math.max(+b.dataset.min, s[k] + +b.dataset.d));
+        const v = Math.min(+b.dataset.max, Math.max(+b.dataset.min, (s[k] || 0) + +b.dataset.d));
         if (v !== s[k]) send({ [k]: v });
       };
     });
@@ -756,6 +772,7 @@ function Game() {
       <div class="round" id="round"></div>
       <div class="spacer"></div>
       ${state.settings.cardEditing ? `<button class="icon-btn" id="lib" aria-label="${esc(t('library'))}">${ICONS.library}</button>` : ''}
+      <button class="dump-pill hidden" id="dump"></button>
       ${soundButton()}
       <button class="score-pill" id="scores"></button>
     </div>
@@ -773,6 +790,14 @@ function Game() {
   $('#leave', el).onclick = leaveGame;
   $('#scores', el).onclick = showScores;
   $('#lib', el)?.addEventListener('click', () => { location.hash = '#/library'; });
+  $('#dump', el).onclick = async () => {
+    const d = state.dump;
+    if (!d || d.readyIn > 0) { if (d) toast(t('dumpIn', d.readyIn)); return; }
+    const mine = d.votes.includes(me().id);
+    if (!mine && !(await confirmSheet(t('dumpConfirm')))) return;
+    const r = await act('game:dump', { on: !mine });
+    if (r.ok && !mine && !r.done) toast(t('dumpMine'));
+  };
   // Flicking through the hand shows up on the TV as this player's cards shuffling.
   $('#hand', el).addEventListener('scroll', () => { if (!isCzar() && !me()?.submitted) handActivity('scroll'); }, { passive: true });
   bindSound(el);
@@ -1017,6 +1042,20 @@ function Game() {
     pill.innerHTML = `${avatar(mine?.name || '?')}${mine?.score ?? 0} / ${state.settings.scoreToWin}`;
     if (lastScore !== null && mine && mine.score > lastScore) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); }
     lastScore = mine?.score ?? 0;
+    // Dump & Trade: counts down, then shows the votes (lit up once you voted).
+    const d = state.dump;
+    const btn = $('#dump', el);
+    btn.classList.toggle('hidden', !d);
+    if (d) {
+      const voted = d.votes.includes(me().id);
+      const html = d.readyIn > 0
+        ? `<span class="ic">♻</span><b>${d.readyIn}</b>`
+        : `<span class="ic">♻</span><span class="lbl">${esc(t('dumpBtn'))}</span><b>${d.votes.length}/${d.needed}</b>`;
+      if (btn.innerHTML !== html) btn.innerHTML = html;
+      btn.classList.toggle('wait', d.readyIn > 0);
+      btn.classList.toggle('on', voted);
+      btn.title = d.readyIn > 0 ? t('dumpIn', d.readyIn) : t('dumpBtn');
+    }
   }
 
   function update() {

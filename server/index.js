@@ -565,6 +565,7 @@ io.on('connection', (socket) => {
   handle('game:focus', ({ submissionId }) => { const { room, pid } = current(); room.setFocus(pid, submissionId); });
   handle('game:next', () => { const { room, pid } = current(); room.next(pid); });
   handle('game:redraw', () => { const { room, pid } = current(); room.redraw(pid); });
+  handle('game:dump', ({ on } = {}) => { const { room, pid } = current(); return { done: room.voteDump(pid, on !== false) }; });
   handle('game:force', () => { const { room, pid } = current(); room.forceJudging(pid); });
   handle('game:lobby', () => { const { room, pid } = current(); room.backToLobby(pid); });
   // Fire-and-forget (no reply, no state broadcast); at most ~8 per second per player.
