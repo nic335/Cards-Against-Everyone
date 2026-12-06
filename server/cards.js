@@ -46,6 +46,19 @@ function saver(file, data) {
   return () => { clearTimeout(timer); timer = setTimeout(write, 300); };
 }
 const flush = () => pending.forEach((f) => f());
+const stats = require('./stats');
+
+// After a card's text changed: its play history follows it, unless the old text is still on a card
+// in some pack (then the history stays with that text).
+function moveStats(type, oldText, newText) {
+  if (oldText.toLowerCase() === newText.toLowerCase()) return;
+  const k = oldText.toLowerCase();
+  const has = (list) => list.some((c) => (c.type || type) === type && String(c.text).toLowerCase() === k);
+  for (const id of packs.keys()) if (has(builtinCards(id))) return;
+  for (const p of customPacks) if (has(p.cards)) return;
+  if (has(community)) return;
+  stats.rename(type, oldText, newText);
+}
 
 const community = readStore(COMMUNITY_FILE, 'cards', 'community cards');
 const scheduleSave = saver(COMMUNITY_FILE, () => ({ cards: community }));
@@ -219,15 +232,18 @@ function deleteCommunityCard(id, authorId) {
 }
 
 // New text for a community card (its author, or the admin's card manager).
-function editCommunityCard(id, text, authorId) {
+function editCommunityCard(id, text, authorId, newType) {
   const c = community.find((x) => x.id === id);
   if (!c) throw new Error('not_found');
   if (c.authorId !== authorId && authorId !== ADMIN_OWNER) throw new Error('forbidden');
-  const clean = cleanCardText(c.type, text);
-  if (c.type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
-  if (community.some((x) => x !== c && x.type === c.type && x.lang === c.lang && x.text.toLowerCase() === clean.text.toLowerCase())) throw new Error('duplicate');
-  Object.assign(c, clean);
+  const { type, clean } = cleanEdit(c, text, newType);
+  if (community.some((x) => x !== c && x.type === type && x.lang === c.lang && x.text.toLowerCase() === clean.text.toLowerCase())) throw new Error('duplicate');
+  const old = c.text;
+  const turned = type !== c.type;
+  Object.assign(c, { type }, clean);
+  if (c.pick === undefined) delete c.pick;
   scheduleSave();
+  if (!turned) moveStats(c.type, old, c.text);
   return publicCard(c, authorId);
 }
 
@@ -442,31 +458,64 @@ function removePackCards(id, cardIds, ownerId) {
 }
 
 // New text for a card (same rules as writing one in the Workshop).
-function editPackCard(id, cardId, text, ownerId) {
+// The text (and type) a card is changed to. A prompt (black) needs a blank; an answer (white) may not
+// have one when it is turned from a prompt into an answer.
+function cleanEdit(card, text, newType) {
+  const type = newType === 'black' || newType === 'white' ? newType : card.type;
+  const clean = cleanCardText(type, text ?? card.text);
+  if (type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
+  if (type === 'white' && type !== card.type && blanksIn(clean.text) > 0) throw new Error('answer_blank');
+  return { type, clean: type === 'white' ? { text: clean.text, pick: undefined } : clean };
+}
+
+// Changes a card's text, and its type when `type` is given (prompt <-> answer).
+function editPackCard(id, cardId, text, ownerId, newType) {
   if (packs.has(id)) {
     const e = editsFor(id, ownerId);
     const cards = builtinCards(id);
     const card = cards.find((c) => String(c.id) === String(cardId));
     if (!card) throw new Error('not_found');
-    const clean = cleanCardText(card.type, text);
-    if (card.type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
-    if (cards.some((c) => c !== card && sameCard(c, card.type, clean.text))) throw new Error('duplicate');
+    const { type, clean } = cleanEdit(card, text, newType);
+    if (cards.some((c) => c !== card && sameCard(c, type, clean.text))) throw new Error('duplicate');
+    if (type !== card.type) {
+      // A shipped card can't change type in the overlay: it is removed and added back as the new type.
+      let out;
+      if (card.id.startsWith('o')) {
+        const o = builtinOriginals(packs.get(id))[Number(card.id.slice(1))];
+        const k = cardKey(o.type, o.text);
+        delete e.edit[k];
+        if (!e.remove.includes(k)) e.remove.push(k);
+        out = { id: crypto.randomUUID(), type, ...clean };
+        if (out.pick === undefined) delete out.pick;
+        e.add.push(out);
+      } else {
+        out = e.add.find((x) => x.id === card.id);
+        Object.assign(out, { type }, clean);
+        if (out.pick === undefined) delete out.pick;
+      }
+      tidyEdits(id);
+      return { id: out.id, type, text: out.text, pick: out.pick, author: out.author };
+    }
     if (card.id.startsWith('o')) {
       const o = builtinOriginals(packs.get(id))[Number(card.id.slice(1))];
       const k = cardKey(o.type, o.text);
       if (clean.text === o.text) delete e.edit[k]; else e.edit[k] = clean.text;
     } else Object.assign(e.add.find((x) => x.id === card.id), clean);
     tidyEdits(id);
+    moveStats(card.type, card.text, clean.text);
     return { id: card.id, type: card.type, ...clean, author: card.author };
   }
   const p = editPack(id, ownerId);
   const card = p.cards.find((c) => c.id === cardId);
   if (!card) throw new Error('not_found');
-  const clean = cleanCardText(card.type, text);
-  if (card.type === 'black' && blanksIn(clean.text) < 1) throw new Error('needs_blank');
-  if (p.cards.some((c) => c !== card && sameCard(c, card.type, clean.text))) throw new Error('duplicate');
-  Object.assign(card, clean);
+  const { type, clean } = cleanEdit(card, text, newType);
+  if (p.cards.some((c) => c !== card && sameCard(c, type, clean.text))) throw new Error('duplicate');
+  const old = card.text;
+  const turned = type !== card.type;
+  Object.assign(card, { type }, clean);
+  if (card.pick === undefined) delete card.pick;
   saveCustom();
+  if (!turned) moveStats(card.type, old, card.text);
   return { id: card.id, type: card.type, text: card.text, pick: card.pick, author: card.author };
 }
 

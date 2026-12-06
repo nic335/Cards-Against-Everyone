@@ -273,6 +273,73 @@ $('#unlock', el).onsubmit = async (e) => {
   } catch (err) { fail(err); }
 };
 
+// ---------- card usage in games (server/stats.js) ----------
+const usage = new Map(); // "type:lower text" -> { at, data, failed }
+let usageSum = null; // { cards: { "type:lower text": [played, wins, shown] } }
+const ukey = (c) => `${c.type}:${String(c.text).replace(/\s+/g, ' ').trim().toLowerCase()}`;
+const usesOf = (c) => usageSum?.cards[ukey(c)] || [0, 0, 0];
+async function loadSummary() {
+  try { usageSum = await api('/api/card-stats/summary'); } catch { usageSum ||= { cards: {} }; }
+}
+async function loadUsage(c) {
+  const k = ukey(c);
+  const have = usage.get(k);
+  if (have && (have.loading || Date.now() - have.at < 15000)) return;
+  usage.set(k, { ...have, loading: true });
+  try {
+    const d = await api(`/api/card-stats?type=${c.type}&text=${encodeURIComponent(c.text)}`);
+    usage.set(k, { at: Date.now(), data: d });
+  } catch { usage.set(k, { at: 0, data: have?.data || null, failed: true }); }
+  const items = selected();
+  const box = $('#usage', el);
+  if (box && items.length === 1 && ukey(items[0].c) === k) box.innerHTML = usageHTML(items[0].c);
+}
+const ago = (ts) => {
+  if (!ts) return '';
+  const m = Math.round((Date.now() - ts) / 60000);
+  if (m < 1) return t('mgrUNow');
+  if (m < 60) return t('mgrUMin', m);
+  if (m < 60 * 24) return t('mgrUHour', Math.round(m / 60));
+  return t('mgrUDay', Math.round(m / 60 / 24));
+};
+// The prompt with its answers filled in; the selected card stands out, and every card in it can be opened.
+function comboHTML(x, self) {
+  const same = (type, text) => self.type === type && text.toLowerCase() === self.text.replace(/\s+/g, ' ').trim().toLowerCase();
+  const ans = x.whites.map((w) => `<b class="${same('white', w) ? 'me' : ''}" data-find="white" data-text="${esc(w)}">${esc(w.replace(/\.$/, ''))}</b>`);
+  let i = 0;
+  let html = esc(x.black).replace(/_+/g, () => ans[i++] ?? '____');
+  if (i < ans.length) html += ` ${ans.slice(i).join(' / ')}`;
+  return `<span class="mg-combo-b ${same('black', x.black) ? 'me' : ''}" data-find="black" data-text="${esc(x.black)}">${html}</span>`;
+}
+function usageHTML(c) {
+  const u = usage.get(ukey(c));
+  const d = u?.data;
+  const head = `<span class="lbl">${esc(t('mgrUsage'))}</span>`;
+  if (!d) return `${head}<p class="hint">${esc(t(u?.failed ? 'mgrUsageFail' : 'mgrUsageLoading'))}</p>`;
+  const nums = c.type === 'black'
+    ? [[t('mgrUShown'), d.shown], [t('mgrUJudged'), d.rounds], [t('mgrUAnswers'), d.played]]
+    : [[t('mgrUDealt'), d.dealt], [t('mgrUPlayed'), d.played], [t('mgrUWins'), d.wins], [t('mgrUTraded'), d.traded]];
+  const grid = `<div class="mg-ustats">${nums.map(([l, n]) => `<div><b>${n}</b><small>${esc(l)}</small></div>`).join('')}</div>`;
+  const last = d.last ? `<p class="hint">${esc(t('mgrULast', ago(d.last)))}</p>` : '';
+  if (!d.combos.length) return `${head}${grid}${last}<p class="hint">${esc(t('mgrUsageNone'))}</p>`;
+  const rows = d.combos.map((x) => `<div class="mg-combo ${x.wins ? 'won' : ''}" title="${esc(t('mgrUFirstLast', ago(x.first), ago(x.last)))}">
+      <div class="mg-combo-t">${comboHTML(x, c)}${x.written ? ` <span class="mg-ctag">✎ ${esc(t('mgrUWritten'))}</span>` : ''}${x.rando ? ' <span class="mg-ctag">🤖 Rando</span>' : ''}</div>
+      <div class="mg-combo-n"><b>×${x.n}</b>${x.wins ? `<span>🏆 ${x.wins}</span>` : ''}</div></div>`).join('');
+  return `${head}${grid}${last}<span class="lbl" style="margin-top:6px">${esc(t(c.type === 'black' ? 'mgrUsedWithB' : 'mgrUsedWithW', d.total))}</span>
+    <div class="mg-combos">${rows}</div>${d.total > d.combos.length ? `<p class="hint">${esc(t('mgrUMore', d.total - d.combos.length))}</p>` : ''}`;
+}
+// Opens a card named in a combination (in every pack), if it is still in one.
+function findCard(type, text) {
+  const k = `${type}:${text.replace(/\s+/g, ' ').trim().toLowerCase()}`;
+  if (st.view !== 'all') openView('all');
+  if (st.q || st.type || st.repeats) { st.q = ''; st.type = ''; st.repeats = false; computeRows(); renderMain(); }
+  const i = st.rows.findIndex((r) => ukey(r.c) === k);
+  if (i < 0) { toast(t('mgrUGone'), 'err'); return; }
+  if (i >= st.shown) { st.shown = i + CHUNK; renderList(); }
+  selectIndex(i);
+  $(`.mg-row[data-i="${i}"]`, el)?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+}
+
 // ---------- the card list ----------
 function computeRows() {
   const packs = st.view === 'all'
@@ -292,6 +359,9 @@ function computeRows() {
   else if (st.sort === 'az') rows.sort((a, b) => a.c.text.localeCompare(b.c.text, getLang()));
   else if (st.sort === 'short') rows.sort((a, b) => a.c.text.length - b.c.text.length);
   else if (st.sort === 'long') rows.sort((a, b) => b.c.text.length - a.c.text.length);
+  else if (st.sort === 'played') rows.sort((a, b) => usesOf(b.c)[0] - usesOf(a.c)[0] || usesOf(b.c)[1] - usesOf(a.c)[1]);
+  else if (st.sort === 'wins') rows.sort((a, b) => usesOf(b.c)[1] - usesOf(a.c)[1] || usesOf(b.c)[0] - usesOf(a.c)[0]);
+  else if (st.sort === 'unplayed') rows.sort((a, b) => usesOf(a.c)[0] - usesOf(b.c)[0]);
   st.rows = rows;
   // Selection only keeps cards that still exist.
   const live = new Set(rows.map((r) => r.k));
@@ -331,7 +401,7 @@ function renderHead() {
       <input class="mg-in" id="q" type="search" placeholder="${esc(t('mgrSearch'))}" value="${esc(st.q)}" autocomplete="off">
       <div class="mg-seg" id="type">${[['', t('all')], ['black', t('prompt')], ['white', t('answer')]]
     .map(([v, l]) => `<button data-v="${v}" class="${v || 'any'} ${st.type === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div>
-      <select id="sort" ${st.repeats ? 'disabled' : ''}>${[['pack', t('mgrSortPack')], ['az', t('mgrSortAZ')], ['short', t('mgrSortShort')], ['long', t('mgrSortLong')]]
+      <select id="sort" ${st.repeats ? 'disabled' : ''}>${[['pack', t('mgrSortPack')], ['az', t('mgrSortAZ')], ['short', t('mgrSortShort')], ['long', t('mgrSortLong')], ['played', t('mgrSortPlayed')], ['wins', t('mgrSortWins')], ['unplayed', t('mgrSortUnplayed')]]
     .map(([v, l]) => `<option value="${v}" ${st.sort === v ? 'selected' : ''}>${esc(l)}</option>`).join('')}</select>
       <label><input type="checkbox" id="repeats" ${st.repeats ? 'checked' : ''}> ${esc(t('mgrRepeats'))}</label>
     </div>`;
@@ -354,7 +424,11 @@ head.addEventListener('input', (e) => {
   if (e.target.id === 'compose') syncCompose();
 });
 head.addEventListener('change', (e) => {
-  if (e.target.id === 'sort') { st.sort = e.target.value; computeRows(); renderList(); }
+  if (e.target.id === 'sort') {
+    st.sort = e.target.value;
+    const stats = ['played', 'wins', 'unplayed'].includes(st.sort);
+    (stats ? loadSummary() : Promise.resolve()).then(() => { computeRows(); renderList(); });
+  }
   if (e.target.id === 'repeats') { st.repeats = e.target.checked; computeRows(); renderMain(); }
 });
 head.addEventListener('click', (e) => {
@@ -392,6 +466,8 @@ function rowHTML(r, i) {
     c.type === 'black' && (c.pick || 1) > 1 ? `<span class="tag pick">${esc(t('pickN', c.pick))}</span>` : '',
     reps > 1 ? `<span class="tag rep" title="${esc(t('mgrAlsoIn'))}">×${reps}</span>` : '',
     st.view === 'all' || st.repeats ? `<span class="tag">${esc(p.name)}</span>` : '',
+    ['played', 'wins', 'unplayed'].includes(st.sort) && usageSum
+      ? `<span class="tag uses" title="${esc(t('mgrUsage'))}">▶ ${usesOf(c)[0]}${usesOf(c)[1] ? ` · 🏆 ${usesOf(c)[1]}` : ''}</span>` : '',
   ].join('');
   return `<div class="mg-row ${c.type} ${st.sel.has(r.k) ? 'sel' : ''} ${st.focus === i ? 'focus' : ''}" data-i="${i}" ${writable() ? 'draggable="true"' : ''}>
     <i class="mg-chk"></i><span class="mg-text"><span>${textHTML(c.text)}</span></span><span class="mg-meta">${meta}</span></div>`;
@@ -515,6 +591,19 @@ async function saveText(r, text) {
   } catch (e) { fail(e); }
   renderList();
   renderInsp();
+}
+
+// Turns a prompt into an answer or back (a shipped card of a built-in pack gets a new id).
+async function changeType(r, text, type) {
+  try {
+    const url = r.p.community ? `/api/community/${encodeURIComponent(r.c.id)}` : `/api/custom-packs/${encodeURIComponent(r.p.id)}/cards/${encodeURIComponent(r.c.id)}`;
+    const card = await post(url, { text, type }, 'PATCH');
+    await refresh([r.p.id]);
+    const k = keyOf(r.p.id, card.id);
+    const i = st.rows.findIndex((x) => x.k === k);
+    if (i >= 0) { selectIndex(i); $(`.mg-row[data-i="${i}"]`, el)?.scrollIntoView({ block: 'nearest' }); }
+    toast(t(type === 'black' ? 'mgrNowPrompt' : 'mgrNowAnswer'));
+  } catch (e) { fail(e); renderInsp(); }
 }
 
 // ---------- adding cards ----------
@@ -757,9 +846,14 @@ function renderInspInner() {
       <div class="mg-box"><div><span class="lbl">${esc(t('mgrInPack'))}</span><div class="mg-also"><button data-go="${esc(p.id)}">${esc(p.name)}</button></div></div>
         ${others.length ? `<div><span class="lbl">${esc(t('mgrAlsoIn'))}</span><div class="mg-also">${others.map((id) => `<button data-go="${esc(id)}">${esc(packOf(id)?.name || id)}</button>`).join('')}</div></div>` : ''}
         ${editable ? `<div><span class="lbl">${esc(t('editCardTitle'))}</span><textarea class="input" id="edit" maxlength="160" rows="3">${esc(c.text)}</textarea></div>
+          <div class="mg-type"><span class="lbl">${esc(t('mgrCardType'))}</span>
+            <div class="mg-seg" id="editType">${[['black', t('prompt')], ['white', t('answer')]].map(([v, l]) => `<button data-type="${v}" class="${c.type === v ? 'on' : ''}">${esc(l)}</button>`).join('')}</div></div>
+          <p class="hint" id="typeHint" hidden></p>
           <div class="mg-actions"><button class="btn small accent" data-act="save">${esc(t('save'))}</button><button class="btn small danger" data-act="del">${esc(t('delete'))}</button></div>` : ''}
       </div>
+      <div class="mg-box mg-usage" id="usage">${usageHTML(c)}</div>
       ${writable() ? `<div class="mg-box">${targetPicker(items, canMove)}</div>` : ''}`;
+    loadUsage(c);
     return;
   }
   const black = items.filter((x) => x.c.type === 'black').length;
@@ -789,8 +883,24 @@ insp.addEventListener('change', async (e) => {
   }
 });
 insp.addEventListener('click', async (e) => {
+  // Prompt / Answer: chosen here, saved with Save (a prompt needs a blank, _).
+  const tb = e.target.closest('#editType [data-type]');
+  if (tb) {
+    insp.querySelectorAll('#editType [data-type]').forEach((b) => b.classList.toggle('on', b === tb));
+    const items = selected();
+    const ta = $('#edit', insp);
+    const changed = items[0] && tb.dataset.type !== items[0].c.type;
+    if (changed && tb.dataset.type === 'black' && !ta.value.includes('_')) ta.value = `${ta.value.replace(/\s+$/, '')} _`;
+    if (changed && tb.dataset.type === 'white') ta.value = ta.value.replace(/\s*_+\s*/g, ' ').replace(/\s+([.,!?;:])/g, '$1').trim();
+    const hint = $('#typeHint', insp);
+    hint.hidden = !changed;
+    hint.textContent = changed ? t(tb.dataset.type === 'black' ? 'mgrToPrompt' : 'mgrToAnswer') : '';
+    return;
+  }
   const go = e.target.closest('[data-go]');
   if (go) { openView(go.dataset.go); return; }
+  const find = e.target.closest('[data-find]');
+  if (find && !find.classList.contains('me')) { findCard(find.dataset.find, find.dataset.text); return; }
   const lb = e.target.closest('#pLang [data-lang]');
   if (lb) {
     const p = st.cache.get(st.view);
@@ -806,7 +916,9 @@ insp.addEventListener('click', async (e) => {
   else if (act === 'save') {
     const text = $('#edit', insp).value.replace(/\s+/g, ' ').trim();
     const r = st.rows.find((x) => x.k === items[0].k) || items[0];
-    if (text && text !== r.c.text) await saveText(r, text);
+    const type = $('#editType .on', insp)?.dataset.type || r.c.type;
+    if (type !== r.c.type) await changeType(r, text || r.c.text, type);
+    else if (text && text !== r.c.text) await saveText(r, text);
   } else if (act === 'dup') await makeCopy(st.view);
   else if (act === 'reset') await resetPack(st.view);
   else if (act === 'invite' || act === 'newinvite') await shareLink(st.view, act === 'newinvite');
