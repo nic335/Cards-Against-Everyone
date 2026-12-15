@@ -6,6 +6,7 @@ const express = require('express');
 const { Server } = require('socket.io');
 const cards = require('./cards');
 const stats = require('./stats');
+const history = require('./history');
 const access = require('./access');
 const visitors = require('./visitors');
 const monitorMod = require('./monitor');
@@ -140,6 +141,52 @@ app.get('/api/card-stats', (req, res) => {
   res.json(stats.usage(type, text, Math.min(500, Number(req.query.limit) || 200)));
 });
 app.get('/api/card-stats/summary', (req, res) => res.json(stats.summary()));
+// Hall of Fame (/hall.html): every pack with how much it was played, and one pack's cards, the
+// combinations they were played in and the rounds they were part of (see history.js). pack=all: everything.
+history.init(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+const packKeys = (id) => {
+  const c = cards.getPackCards(id);
+  return {
+    black: c.black, white: c.white,
+    keys: new Set([...c.black.map((b) => stats.keyOf('black', b.text)), ...c.white.map((w) => stats.keyOf('white', w.text))]),
+  };
+};
+app.get('/api/hall/packs', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const all = stats.forKeys(null);
+    const out = cards.listPacks().map((p) => {
+      const { black, white } = packKeys(p.id);
+      let rounds = 0;
+      let wins = 0;
+      for (const b of black) rounds += all.cards[stats.keyOf('black', b.text)]?.rounds || 0;
+      for (const w of white) wins += all.cards[stats.keyOf('white', w.text)]?.wins || 0;
+      return { id: p.id, name: p.name, lang: p.lang, black: p.black, white: p.white, rounds, wins };
+    });
+    res.json({ packs: out, rounds: all.rounds, games: all.games, since: all.since });
+  } catch (e) { sendError(res, e); }
+});
+app.get('/api/hall', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  try {
+    const id = String(req.query.pack || 'all');
+    let pack = { id: 'all', name: null, lang: null };
+    let list = { black: [], white: [], keys: null };
+    if (id !== 'all') {
+      if (!cards.hasPack(id)) return res.status(404).json({ error: 'not_found' });
+      const p = cards.listPacks().find((x) => x.id === id);
+      pack = { id, name: p?.name || cards.packName(id), lang: p?.lang || null };
+      list = packKeys(id);
+    }
+    const s = stats.forKeys(list.keys);
+    const withStats = (type) => (c) => ({ ...(s.cards[stats.keyOf(type, c.text)] || {}), type, text: c.text, pick: type === 'black' ? c.pick || 1 : undefined, author: c.author });
+    const cardList = list.keys
+      ? [...list.black.map(withStats('black')), ...list.white.map(withStats('white'))]
+      : Object.values(s.cards);
+    const rounds = history.roundsFor(list.keys).slice(-1500).reverse();
+    res.json({ pack, since: s.since, historySince: history.since(), games: s.games, totalRounds: s.rounds, cards: cardList, combos: s.combos, rounds });
+  } catch (e) { sendError(res, e); }
+});
 app.get('/api/packs/:id', (req, res) => {
   try { res.json(cards.getPack(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
 });
@@ -669,7 +716,7 @@ io.on('connection', (socket) => {
 // Docker stops the server with SIGTERM: save what's pending and exit at once (as PID 1, Node
 // would otherwise ignore it and Docker would kill it 10 seconds later).
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => { cards.flush(); stats.flush(); process.exit(0); });
+  process.on(signal, () => { cards.flush(); stats.flush(); history.flush(); process.exit(0); });
 }
 
 server.listen(PORT, () => {

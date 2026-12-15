@@ -47,6 +47,7 @@ function saver(file, data) {
 }
 const flush = () => pending.forEach((f) => f());
 const stats = require('./stats');
+const history = require('./history');
 
 // After a card's text changed: its play history follows it, unless the old text is still on a card
 // in some pack (then the history stays with that text).
@@ -58,6 +59,7 @@ function moveStats(type, oldText, newText) {
   for (const p of customPacks) if (has(p.cards)) return;
   if (has(community)) return;
   stats.rename(type, oldText, newText);
+  history.rename(type, oldText, newText);
 }
 
 const community = readStore(COMMUNITY_FILE, 'cards', 'community cards');

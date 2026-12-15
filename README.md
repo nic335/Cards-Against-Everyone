@@ -272,6 +272,17 @@ A full-window page for every pack and card, made for a computer (open it from th
 - On your network (or with the admin password from outside) you can add, edit and delete cards in **every** pack: custom packs, community cards and the built-in packs. Anyone else with the Workshop code can change the packs made on their own device, and make an editable copy of any other.
 - Changes to a built-in pack never touch the files in `data/packs`: they are saved in `$DATA_DIR/pack-edits.json` (the `/data` volume with Docker), so updating the game keeps them. Changed packs show ✎; **Reset to the original** puts one back as it came. Games use the changed cards.
 
+### Hall of Fame
+
+Open **🏆 Hall of Fame** from *All pages & settings* (or from the game over screen) at `/hall.html` to rediscover the funny ones. Pick a pack (or *All packs*) and you get:
+
+- **Rediscover**: a random winning answer on a big card, with who won it. Tap *Another one*, or tick *Losers too* for the answers that didn't win.
+- **Highlights**: the answer with the most wins, the best win rate, the favourite prompt, the answer that's always played and never wins, the top player, the best written-in card, Rando's wins and the latest win.
+- **Charts**: wins per player, rounds per day, the answers with the most wins, wins out of plays for the most played answers, and who each judge picked the most.
+- **Winning answers**, **Round history** (every round with every answer and who played it) and **All cards** (every card of the pack with how often it was shown, played and won; click one to see who played it and every combination it was played with). Click a player's name to see only their rounds and wins.
+
+Totals come from `card-stats.json`; names and dates come from `round-history.json` in the data folder (the newest 5000 rounds, recorded since this page was added; games with simulated players are not recorded).
+
 Every custom pack can be picked by everyone on the server, but only the browser that made it can change it (like community cards). Exporting it is the way to keep a copy. Packs are saved in `$DATA_DIR/custom-packs.json`.
 
 ## Access from outside your network

@@ -156,6 +156,22 @@ function summary() {
   return { since: data.since, games: data.games, rounds: data.rounds, cards: out };
 }
 
+// For the Hall of Fame: the numbers of the given cards ("type:lowercase text" keys; null = every card)
+// and every combination one of them was part of.
+function forKeys(keys) {
+  const cardsOut = {};
+  for (const [k, c] of Object.entries(data.cards)) {
+    if (keys && !keys.has(k)) continue;
+    if (c.played || c.shown || c.wins) cardsOut[k] = { type: c.type, text: c.text, shown: c.shown || 0, played: c.played || 0, wins: c.wins || 0, rounds: c.rounds || 0, traded: c.traded || 0, written: !!c.written, last: c.last || null };
+  }
+  let cks;
+  if (!keys) cks = Object.keys(data.combos);
+  else { const set = new Set(); for (const k of keys) for (const ck of index.get(k) || []) set.add(ck); cks = [...set]; }
+  const combos = cks.map((ck) => data.combos[ck]).filter(Boolean)
+    .map((x) => ({ black: x.b, whites: x.w, n: x.n, wins: x.wins, rando: x.rando || 0, written: !!x.written, first: x.first, last: x.last }));
+  return { since: data.since, games: data.games, rounds: data.rounds, cards: cardsOut, combos };
+}
+
 // A card's text changed in the card manager: its history follows it (merged into the new text's, if any).
 function rename(type, oldText, newText) {
   const ok = keyOf(type, oldText);
@@ -192,4 +208,4 @@ function rename(type, oldText, newText) {
 // For tests.
 function reset() { data = fresh(); reindex(); }
 
-module.exports = { init, flush, gameStarted, shown, dealt, traded, round, gamesAgo, usage, summary, rename, keyOf, reset };
+module.exports = { init, flush, gameStarted, shown, dealt, traded, round, gamesAgo, usage, summary, forKeys, rename, keyOf, reset };

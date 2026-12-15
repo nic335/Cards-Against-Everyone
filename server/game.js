@@ -1,6 +1,7 @@
 const crypto = require('crypto');
 const cards = require('./cards');
 const stats = require('./stats');
+const history = require('./history');
 const { RoomLibrary } = require('./library');
 
 const RANDO_ID = 'rando';
@@ -457,7 +458,7 @@ class Room {
 
   recordSubmission(p, played) {
     p.submitted = played;
-    this.submissions.push({ id: crypto.randomBytes(6).toString('hex'), playerId: p.id, cards: played, revealed: false });
+    this.submissions.push({ id: crypto.randomBytes(6).toString('hex'), playerId: p.id, name: p.name, cards: played, revealed: false });
   }
 
   submit(playerId, cardIds, blankTexts = {}) {
@@ -558,6 +559,10 @@ class Room {
     this.winner = { submissionId: s.id, playerId: s.playerId, name: winner?.name || '?' };
     this.history.push({ black: this.black, cards: s.cards.map((c) => c.text), name: this.winner.name });
     if (this.tracked) stats.round(this.black, this.submissions.map((sub) => ({ cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })));
+    this.historyEntry = this.tracked ? history.record({
+      room: this.code, lang: this.lang, round: this.round, czar: this.players.get(this.czarId)?.name, black: this.black,
+      subs: this.submissions.map((sub) => ({ name: this.players.get(sub.playerId)?.name || sub.name, cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })),
+    }) : null;
     if (this.tracked) this.keepWritten();
     for (const sub of this.submissions) this.discardWhite(sub.cards);
     if (winner && winner.score >= this.settings.scoreToWin) {
@@ -753,6 +758,7 @@ class Room {
       const s = this.submissions[crypto.randomInt(this.submissions.length)];
       this.pickWinner(this.czarId, s.id);
       this.winner.timedOut = true;
+      if (this.historyEntry) { this.historyEntry.timedOut = true; }
     }
     this.touch();
   }

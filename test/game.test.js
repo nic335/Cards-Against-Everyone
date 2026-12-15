@@ -1372,3 +1372,57 @@ test('dealing: cards from the last games come later in a new game', () => {
   assert.ok(repeats <= 5, `only ${repeats} of ${5 * first.size} answers repeated`);
   stats.reset();
 });
+
+test('hall of fame: judged rounds are recorded with names, and the pack view lists them', async () => {
+  const history = require('../server/history');
+  const stats = require('../server/stats');
+  const { Room } = require('../server/game');
+  history.reset();
+  stats.reset();
+  const room = new Room('HALL', 'fr', () => {});
+  const a = room.addPlayer('Alice');
+  room.addPlayer('Bob');
+  room.addPlayer('Chloé');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(a.id);
+  const czar = room.czarId;
+  for (const p of room.players.values()) if (p.id !== czar) room.submit(p.id, p.hand.slice(0, room.black.pick).map((c) => c.id));
+  for (const s of room.submissions) room.reveal(czar, s.id);
+  const win = room.submissions[0];
+  const winnerName = room.players.get(win.playerId).name;
+  room.pickWinner(czar, win.id);
+  const [r] = history.roundsFor(null);
+  assert.strictEqual(r.room, 'HALL');
+  assert.strictEqual(r.lang, 'fr');
+  assert.strictEqual(r.czar, room.players.get(czar).name);
+  assert.strictEqual(r.subs.length, 2);
+  const won = r.subs.find((s) => s.won);
+  assert.strictEqual(won.name, winnerName);
+  assert.deepStrictEqual(won.w, win.cards.map((c) => c.text));
+  // Matching by card: the prompt's key finds it, an unknown card doesn't.
+  assert.strictEqual(history.roundsFor(new Set([history.keyOf('black', r.b)])).length, 1);
+  assert.strictEqual(history.roundsFor(new Set(['white:nothing like this'])).length, 0);
+  // An edited card keeps its rounds.
+  history.rename('white', won.w[0], 'A renamed answer.');
+  assert.strictEqual(history.roundsFor(null)[0].subs.find((s) => s.won).w[0], 'A renamed answer.');
+  room.destroy();
+  // Simulated players: nothing is recorded.
+  history.reset();
+  const sim = new Room('SIMH', 'en', () => {});
+  const hh = sim.addPlayer('H');
+  sim.addSimBot(); sim.addSimBot();
+  sim.updateSettings(hh.id, { ...sim.settings, packs: ['en-base'], blanks: 0 });
+  sim.start(hh.id);
+  assert.strictEqual(history.roundsFor(null).length, 0);
+  sim.destroy();
+  // Over HTTP.
+  const list = await (await fetch(`${URL}/api/hall/packs`)).json();
+  assert.ok(list.packs.some((p) => p.id === 'en-base' && p.black > 0 && typeof p.rounds === 'number'));
+  const pack = await (await fetch(`${URL}/api/hall?pack=en-base`)).json();
+  assert.strictEqual(pack.pack.id, 'en-base');
+  assert.ok(pack.cards.length > 100 && pack.cards.every((c) => c.type && c.text));
+  assert.ok(Array.isArray(pack.combos) && Array.isArray(pack.rounds));
+  const all = await (await fetch(`${URL}/api/hall?pack=all`)).json();
+  assert.strictEqual(all.pack.id, 'all');
+  assert.strictEqual((await fetch(`${URL}/api/hall?pack=nope`)).status, 404);
+});

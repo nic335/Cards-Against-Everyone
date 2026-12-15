@@ -10,3 +10,5 @@ data/pack-edits.json
 data/pack-edits.json.tmp
 data/card-stats.json
 data/card-stats.json.tmp
+data/round-history.json
+data/round-history.json.tmp

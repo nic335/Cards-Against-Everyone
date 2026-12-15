@@ -1206,7 +1206,7 @@ function GameOver() {
       <p class="champion">${esc(title)}</p>
       ${state.history.length ? `<div class="panel" style="margin-top:18px"><h3>${esc(t('bestMoments'))}</h3><div class="history">
         ${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}
-      </div></div>` : ''}
+      </div><a class="btn small ghost block" href="/hall.html" target="_blank" rel="noopener" style="margin-top:6px;text-decoration:none">🏆 ${esc(t('hallGameOverLink'))} ↗</a></div>` : ''}
       <div class="lobby-actions">
         ${isHost ? `<button class="btn accent block" id="again">${esc(t('playAgain'))}</button><button class="btn block" id="lobby">${esc(t('backToLobby'))}</button>`
     : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`}
