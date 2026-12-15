@@ -45,9 +45,9 @@ function setUrl() {
 async function loadPacks() {
   try { packs = await (await fetch('/api/hall/packs')).json(); } catch { packs = { packs: [] }; }
   if (!ui.pack) {
-    // Start on the most played pack of this language.
-    const mine = packs.packs.filter((p) => !p.lang || p.lang === getLang()).sort((a, b) => b.rounds - a.rounds);
-    ui.pack = mine[0]?.rounds ? mine[0].id : 'all';
+    // Start on the most played pack (this language's first when there is a tie).
+    const top = [...packs.packs].sort((a, b) => b.rounds - a.rounds || (b.lang === getLang()) - (a.lang === getLang()))[0];
+    ui.pack = top?.rounds ? top.id : 'all';
   }
   render();
   loadPack();
@@ -162,16 +162,15 @@ function render() {
   $('#otherLangs', el)?.addEventListener('change', (e) => { ui.otherLangs = e.target.checked; render(); });
   if (data && view) bind(el);
   tips(el);
-  const active = $('[data-pack].on', el);
   $('#app').replaceChildren(el);
-  active?.scrollIntoView({ block: 'nearest', inline: 'center' });
 }
 
 function packsHTML() {
   if (!packs) return '';
   const lang = getLang();
   const list = packs.packs
-    .filter((p) => ui.otherLangs || !p.lang || p.lang === lang || p.id === ui.pack)
+    // Packs that were played always show; unplayed ones only in this language (or with "Other languages").
+    .filter((p) => ui.otherLangs || p.rounds > 0 || !p.lang || p.lang === lang || p.id === ui.pack)
     .sort((a, b) => b.rounds - a.rounds || a.name.localeCompare(b.name));
   const chip = (id, name, sub, dim) => `<button class="chip ${ui.pack === id ? 'on' : ''} ${dim ? 'dim' : ''}" data-pack="${esc(id)}">${esc(name)}<small>${esc(sub)}</small></button>`;
   return `<div class="hall-packrow">
