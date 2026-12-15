@@ -1396,6 +1396,8 @@ test('hall of fame: judged rounds are recorded with names, and the pack view lis
   assert.strictEqual(r.lang, 'fr');
   assert.strictEqual(r.czar, room.players.get(czar).name);
   assert.strictEqual(r.subs.length, 2);
+  assert.ok(Number.isInteger(r.g) && r.g > 0, 'rounds carry the game number, so player profiles can tell games apart');
+  assert.strictEqual(history.all().length, 1);
   const won = r.subs.find((s) => s.won);
   assert.strictEqual(won.name, winnerName);
   assert.deepStrictEqual(won.w, win.cards.map((c) => c.text));
@@ -1425,4 +1427,7 @@ test('hall of fame: judged rounds are recorded with names, and the pack view lis
   const all = await (await fetch(`${URL}/api/hall?pack=all`)).json();
   assert.strictEqual(all.pack.id, 'all');
   assert.strictEqual((await fetch(`${URL}/api/hall?pack=nope`)).status, 404);
+  // Player profiles get every round.
+  const players = await (await fetch(`${URL}/api/players`)).json();
+  assert.ok(Array.isArray(players.rounds) && typeof players.since === 'number');
 });

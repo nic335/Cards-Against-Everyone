@@ -191,6 +191,11 @@ app.get('/api/hall', (req, res) => {
     res.json({ pack, since: s.since, historySince: history.since(), games: s.games, totalRounds: s.rounds, cards: cardList, combos: s.combos, rounds });
   } catch (e) { sendError(res, e); }
 });
+// Player profiles (/players.html): every recorded round; ratings, levels, badges and rivals are worked out in the page.
+app.get('/api/players', (req, res) => {
+  res.set('Cache-Control', 'no-store');
+  res.json({ since: history.since(), rounds: history.all() });
+});
 app.get('/api/packs/:id', (req, res) => {
   try { res.json(cards.getPack(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
 });

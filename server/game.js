@@ -335,7 +335,7 @@ class Room {
       });
       this.order.push(RANDO_ID);
     }
-    if (this.tracked) stats.gameStarted();
+    this.gameNo = this.tracked ? stats.gameStarted() : 0;
     for (const p of this.players.values()) if (!p.isBot) this.fillHand(p);
     this.czarIndex = -1;
     this.newRound();
@@ -560,7 +560,7 @@ class Room {
     this.history.push({ black: this.black, cards: s.cards.map((c) => c.text), name: this.winner.name });
     if (this.tracked) stats.round(this.black, this.submissions.map((sub) => ({ cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })));
     this.historyEntry = this.tracked ? history.record({
-      room: this.code, lang: this.lang, round: this.round, czar: this.players.get(this.czarId)?.name, black: this.black,
+      room: this.code, lang: this.lang, round: this.round, game: this.gameNo, czar: this.players.get(this.czarId)?.name, black: this.black,
       subs: this.submissions.map((sub) => ({ name: this.players.get(sub.playerId)?.name || sub.name, cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })),
     }) : null;
     if (this.tracked) this.keepWritten();

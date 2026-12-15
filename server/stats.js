@@ -70,7 +70,7 @@ function card(type, text) {
 const bump = (o, field, n = 1) => { o[field] = (o[field] || 0) + n; };
 
 // ---------- recording (called by the game) ----------
-function gameStarted() { data.games += 1; save(); }
+function gameStarted() { data.games += 1; save(); return data.games; }
 function shown(black) {
   if (!black?.text) return;
   const c = card('black', black.text);

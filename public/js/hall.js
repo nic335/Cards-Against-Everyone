@@ -10,7 +10,7 @@ const ui = {
   pack: params.get('pack') || null,
   tab: ['winners', 'rounds', 'cards'].includes(params.get('tab')) ? params.get('tab') : 'winners',
   q: '',
-  who: null, // only this player's rounds and wins
+  who: params.get('who') || null, // only this player's rounds and wins (?who= comes from a player profile)
   otherLangs: false,
   losers: false,
   sort: 'played',
@@ -165,6 +165,7 @@ function render() {
       <a class="back" href="/hub.html">${ICONS.back}${esc(t('hubTitle'))}</a>
       <h1>🏆 ${esc(t('hallTitle'))}</h1>
       <span class="grow"></span>
+      <a class="btn small" href="/players.html" style="text-decoration:none">🎖️ ${esc(t('plTitle'))}</a>
       <div class="lang-toggle" id="lang"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
       <p>${esc(t('hallIntro'))}</p>
     </header>
@@ -223,7 +224,7 @@ function bodyHTML() {
     <section>
       <div class="hall-tabs">
         ${['winners', 'rounds', 'cards'].map((k) => `<button class="chip ${ui.tab === k ? 'on' : ''}" data-tab="${k}">${esc(t(`hallTab${k[0].toUpperCase()}${k.slice(1)}`))}</button>`).join('')}
-        ${ui.who ? `<span class="hall-filter">${esc(t('hallFilterPlayer', ui.who))}<button id="clearWho">✕</button></span>` : ''}
+        ${ui.who ? `<span class="hall-filter">${esc(t('hallFilterPlayer', ui.who))}<a href="/players.html?p=${encodeURIComponent(ui.who)}" style="color:#111;font-weight:900">🎖️ ${esc(t('hallProfile'))}</a><button id="clearWho">✕</button></span>` : ''}
         <span class="grow"></span>
         <input class="input" id="q" type="search" placeholder="${esc(t('hallSearch'))}" value="${esc(ui.q)}">
       </div>

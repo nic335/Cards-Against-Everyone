@@ -45,13 +45,14 @@ function write() {
 const flush = () => { if (timer) write(); };
 
 // One judged round. subs: [{ name, cards: [{ text, written }], won, rando }].
-function record({ room, lang, round, czar, black, subs, timedOut }) {
+function record({ room, lang, round, game, czar, black, subs, timedOut }) {
   if (!black?.text || !subs?.length) return null;
   const entry = {
     at: Date.now(),
     room: String(room || ''),
     lang: String(lang || ''),
     round: round || 0,
+    ...(game ? { g: game } : {}), // game number (stats.js), so the player profiles can tell games apart
     czar: norm(czar).slice(0, 40),
     b: norm(black.text).slice(0, MAX_TEXT),
     pick: black.pick || 1,
@@ -111,6 +112,8 @@ function namesFor(combos) {
 }
 
 const since = () => data.since;
+// Every round kept, oldest first (the player profiles page, /players.html, works out its numbers from them).
+const all = () => data.rounds;
 function reset() { data = fresh(); }
 
-module.exports = { init, flush, record, roundsFor, namesFor, rename, since, reset, keyOf };
+module.exports = { init, flush, record, roundsFor, namesFor, rename, since, all, reset, keyOf };

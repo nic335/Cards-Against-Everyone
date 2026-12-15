@@ -73,6 +73,10 @@ function render() {
       actions: link('/hall.html', t('hubHallGo'), 'primary'),
     }),
     tile({
+      main: true, ico: '🎖️', title: t('plTitle'), text: esc(t('hubPlayersText')),
+      actions: link('/players.html', t('hubPlayersGo'), 'primary'),
+    }),
+    tile({
       ico: ICONS.pen, title: t('hubWorkshop'), sub: t('hubWorkshopSub'), text: esc(t('hubWorkshopText')),
       actions: link('/#/workshop', t('hubWorkshopGo')),
     }),
