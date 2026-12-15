@@ -6,9 +6,18 @@ const { RoomLibrary } = require('./library');
 const RANDO_ID = 'rando';
 // Music styles a room can pick (the tracks for each live in public/js/audio.js).
 const MUSIC_STYLES = ['classic', 'lounge', 'arcade', 'chill', 'silly', 'edm', 'vibes'];
+// How the next judge (czar) is chosen: 'rotate' goes around the table in order;
+// 'winner' makes whoever won the last round judge next (the first judge is random).
+const CZAR_MODES = ['rotate', 'winner'];
 const MAX_PLAYERS = 16; // the most a room allows; the host picks the room's limit (settings.maxPlayers)
 const ROUND_END_DELAY = 8000;
+// The winner screen can't be skipped ("Next round") before this many ms, so a judge's double tap on
+// "Pick winner" (the "Next round" button takes its place) or an early host tap can't hide who won.
+const MIN_REVEAL = Number(process.env.MIN_REVEAL_MS ?? 5000);
 const CZAR_GRACE = 25000;
+// Time limits a room can pick, in seconds (0 = no limit): settings.playTime for playing cards,
+// settings.judgeTime for the czar to pick a winner. See syncTurnTimer().
+const TURN_TIMES = [0, 30, 45, 60, 90, 120, 180, 300];
 // How long a player who dropped out (closed the app, lost signal) keeps their lobby seat and,
 // for the host, the host role, before the room moves on without them.
 const RECONNECT_GRACE = 120000;
@@ -22,6 +31,19 @@ const shuffle = (arr) => {
   return arr;
 };
 
+// Decks are dealt so that cards from the last few games (any room, kept in card stats) tend to come
+// later: a weighted shuffle (Efraimidis-Spirakis) where a card seen 0, 1, 2, 3 games ago weighs about
+// 5%, 11%, 29%, 58% of a fresh card. Still random, but the same cards no longer show up game after game.
+const RECENT_GAMES = 4;
+const freshWeight = (type, text) => {
+  const ago = text ? stats.gamesAgo(type, text) : null;
+  return ago == null || ago >= RECENT_GAMES ? 1 : 0.05 + 0.95 * (ago / RECENT_GAMES) ** 2;
+};
+const freshShuffle = (type) => (arr) => arr
+  .map((c) => ({ c, k: Math.log((crypto.randomInt(2 ** 47) + 1) / 2 ** 47) / freshWeight(type, c.text) }))
+  .sort((a, b) => a.k - b.k) // the deck is drawn from the end: highest key first
+  .map((x) => x.c);
+
 const clampInt = (v, min, max, def) => {
   const n = Number.parseInt(v, 10);
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : def;
@@ -30,7 +52,7 @@ const clampInt = (v, min, max, def) => {
 class GameError extends Error {}
 
 class Deck {
-  constructor(items) { this.draw = shuffle(items); this.discard = []; }
+  constructor(items, order = shuffle) { this.draw = order(items); this.discard = []; }
   take() {
     if (!this.draw.length) { this.draw = shuffle(this.discard); this.discard = []; }
     return this.draw.pop();
@@ -54,16 +76,20 @@ class Room {
       blanks: 5,
       rando: false,
       redraw: true,
+      czarMode: 'rotate', // see CZAR_MODES
       dumpTrade: 0, // Dump & Trade: every this many rounds, everyone may vote to swap their hand (0 = off)
       cardEditing: false,
       musicStyle: 'classic',
       maxPlayers: 10,
+      playTime: 0, // seconds players have to play their cards (0 = no limit)
+      judgeTime: 0, // seconds the czar has to pick a winner (0 = no limit)
       public: false, // listed under "Open games" on the home screen
     };
     this.library = new RoomLibrary(this, GameError);
     this.lastActive = Date.now();
     this.createdAt = Date.now();
     this.timers = {};
+    this.minReveal = MIN_REVEAL; // ms the winner screen stays before "Next round" works
     this.simSpeed = 'normal';
     this.screens = 0;
     // Prompts already shown in this room (lowercased text), kept across games so "play again"
@@ -80,6 +106,7 @@ class Room {
     this.focusSub = null;
     this.czarChoice = null;
     this.winner = null;
+    this.lastWinner = null;
     this.gameWinnerId = null;
     this.history = [];
     this.nextCardId = 1;
@@ -233,8 +260,11 @@ class Room {
       rando: s.rando === undefined ? this.settings.rando : !!s.rando,
       redraw: s.redraw === undefined ? this.settings.redraw : !!s.redraw,
       dumpTrade: clampInt(s.dumpTrade, 0, 20, this.settings.dumpTrade),
+      czarMode: CZAR_MODES.includes(s.czarMode) ? s.czarMode : this.settings.czarMode,
       cardEditing: s.cardEditing === undefined ? this.settings.cardEditing : !!s.cardEditing,
       musicStyle: MUSIC_STYLES.includes(s.musicStyle) ? s.musicStyle : this.settings.musicStyle,
+      playTime: TURN_TIMES.includes(Number(s.playTime)) ? Number(s.playTime) : this.settings.playTime,
+      judgeTime: TURN_TIMES.includes(Number(s.judgeTime)) ? Number(s.judgeTime) : this.settings.judgeTime,
       public: this.settings.public, // changed with setPublic, at any time
     };
     if (!this.settings.cardEditing) for (const pid of [...this.library.presence.keys()]) this.library.leave(pid);
@@ -289,12 +319,12 @@ class Room {
     // Unseen prompts are drawn first; the ones from earlier games wait in the discard pile.
     const seen = (b) => this.seenBlack.has(b.text.toLowerCase());
     if (uniqBlack.every(seen)) this.seenBlack.clear();
-    this.blackDeck = new Deck(uniqBlack.filter((b) => !seen(b)));
+    this.blackDeck = new Deck(uniqBlack.filter((b) => !seen(b)), freshShuffle('black'));
     this.blackDeck.discard = uniqBlack.filter(seen);
     this.whiteDeck = new Deck([
       ...uniqWhite.map((w) => ({ ...w })),
       ...Array.from({ length: this.settings.blanks }, () => ({ text: '', blank: true })),
-    ]);
+    ], freshShuffle('white'));
 
     this.players.delete(RANDO_ID);
     this.order = this.order.filter((id) => id !== RANDO_ID);
@@ -372,10 +402,23 @@ class Room {
     });
     if (!eligible.length) { this.phase = 'lobby'; return; }
     const humansInOrder = this.order.filter((id) => !this.players.get(id).isBot);
-    let idx = this.czarIndex;
-    for (let i = 0; i < humansInOrder.length; i++) {
-      idx = (idx + 1) % humansInOrder.length;
-      if (this.players.get(humansInOrder[idx]).connected) break;
+    // Start from the judge's seat. If the judge left, their old seat now holds the next player,
+    // so step back one so that player is not skipped.
+    let idx = humansInOrder.indexOf(this.czarId);
+    if (idx === -1) idx = this.czarId && this.czarIndex >= 0 ? (this.czarIndex - 1 + humansInOrder.length) % humansInOrder.length : this.czarIndex;
+    // Winner-judges mode: the first judge is picked at random, then the last round's winner judges.
+    // When there is no usable winner (the round was cancelled, Rando won, or the winner left or
+    // dropped out), the role moves on to the next player in order, as in the default mode.
+    const lastWinner = this.winner && this.players.get(this.winner.playerId);
+    if (this.settings.czarMode === 'winner' && this.czarIndex === -1) {
+      idx = humansInOrder.indexOf(eligible[crypto.randomInt(eligible.length)]);
+    } else if (this.settings.czarMode === 'winner' && lastWinner && !lastWinner.isBot && lastWinner.connected) {
+      idx = humansInOrder.indexOf(lastWinner.id);
+    } else {
+      for (let i = 0; i < humansInOrder.length; i++) {
+        idx = (idx + 1) % humansInOrder.length;
+        if (this.players.get(humansInOrder[idx]).connected) break;
+      }
     }
     this.czarIndex = idx;
     this.czarId = humansInOrder[idx];
@@ -389,11 +432,14 @@ class Room {
     this.submissions = [];
     this.focusSub = null;
     this.czarChoice = null;
+    // Who won the round before, shown on the next round's screen in case someone missed the reveal.
+    this.lastWinner = this.winner ? { name: this.winner.name, playerId: this.winner.playerId, round: this.round - 1 } : null;
     this.winner = null;
     this.phase = 'playing';
     const extra = this.black.pick >= 3 ? 2 : 0;
     for (const p of this.players.values()) {
       p.submitted = null;
+      p.draft = null;
       if (!p.isBot) this.fillHand(p, this.settings.handSize + (p.id === this.czarId ? 0 : extra));
     }
     const rando = this.players.get(RANDO_ID);
@@ -436,6 +482,33 @@ class Room {
     this.recordSubmission(p, played);
     this.checkAllSubmitted();
     this.touch();
+  }
+
+  // Blank cards people wrote this round go to the "Improvisation" pack of the room's language.
+  keepWritten() {
+    const list = [];
+    for (const sub of this.submissions) {
+      const p = this.players.get(sub.playerId);
+      if (!p || p.isBot || p.sim) continue;
+      for (const c of sub.cards) if (c.written && c.text) list.push({ text: c.text, author: p.name });
+    }
+    if (!list.length) return;
+    try { cards.saveImprovised(this.lang, list); } catch (e) { console.error('Could not save improvised cards:', e.message); }
+  }
+
+  // The cards a player has picked but not played yet (and what they wrote on blank ones so far), so
+  // that if time runs out their own picks are played instead of random cards.
+  setDraft(playerId, cardIds, blankTexts = {}) {
+    if (this.phase !== 'playing') return;
+    const p = this.players.get(playerId);
+    if (!p || p.submitted || playerId === this.czarId || !Array.isArray(cardIds)) return;
+    const ids = [...new Set(cardIds)].filter((id) => p.hand.some((h) => h.id === id)).slice(0, this.black.pick);
+    const blanks = {};
+    for (const id of ids) {
+      const text = String(blankTexts?.[id] ?? '').replace(/\s+/g, ' ').trim().slice(0, cards.MAX_TEXT);
+      if (text) blanks[id] = text;
+    }
+    p.draft = { ids, blanks };
   }
 
   pendingPlayers() {
@@ -485,12 +558,14 @@ class Room {
     this.winner = { submissionId: s.id, playerId: s.playerId, name: winner?.name || '?' };
     this.history.push({ black: this.black, cards: s.cards.map((c) => c.text), name: this.winner.name });
     if (this.tracked) stats.round(this.black, this.submissions.map((sub) => ({ cards: sub.cards, won: sub === s, rando: sub.playerId === RANDO_ID })));
+    if (this.tracked) this.keepWritten();
     for (const sub of this.submissions) this.discardWhite(sub.cards);
     if (winner && winner.score >= this.settings.scoreToWin) {
       this.endGame(winner.id);
     } else {
       this.phase = 'roundEnd';
-      this.roundEndsAt = Date.now() + ROUND_END_DELAY;
+      this.roundEndedAt = Date.now();
+      this.roundEndsAt = this.roundEndedAt + ROUND_END_DELAY;
       clearTimeout(this.timers.next);
       this.timers.next = setTimeout(() => { if (this.phase === 'roundEnd') { this.newRound(); this.onChange(this); } }, ROUND_END_DELAY);
     }
@@ -500,7 +575,13 @@ class Room {
   next(by) {
     if (this.phase !== 'roundEnd') throw new GameError('wrong_phase');
     if (by !== this.czarId && by !== this.hostId) throw new GameError('not_allowed');
+    if (this.nextIn() > 0) throw new GameError('too_soon');
     this.newRound();
+  }
+
+  // Ms left before "Next round" is allowed (0 = now).
+  nextIn() {
+    return this.phase === 'roundEnd' ? Math.max(0, this.roundEndedAt + this.minReveal - Date.now()) : 0;
   }
 
   redraw(playerId) {
@@ -625,6 +706,57 @@ class Room {
     return result;
   }
 
+  // ---------- time limits ----------
+  // Called before every broadcast: starts the countdown when a timed phase (playing, judging) begins,
+  // and drops it once the room left that phase or round. Each phase of each round gets one countdown.
+  syncTurnTimer() {
+    const secs = this.phase === 'playing' ? this.settings.playTime : this.phase === 'judging' ? this.settings.judgeTime : 0;
+    const key = secs ? `${this.phase}:${this.round}` : null;
+    if (key === this.turnKey) return;
+    clearTimeout(this.timers.turn);
+    delete this.timers.turn;
+    this.turnKey = key;
+    this.turnEndsAt = key ? Date.now() + secs * 1000 : null;
+    if (!key) return;
+    this.timers.turn = setTimeout(() => {
+      delete this.timers.turn;
+      if (this.turnKey !== key) return;
+      try { this.timeUp(); } catch (e) { console.error('Time limit:', e.message); }
+      this.onChange(this);
+    }, secs * 1000);
+  }
+
+  // Time ran out. Playing: everyone who hasn't played plays the cards they had picked (blank ones
+  // with what they had written on them), topped up with random cards from their hand (never an
+  // empty blank one), and judging starts. Judging: every card is turned over and a random one wins.
+  timeUp() {
+    if (this.phase === 'playing') {
+      for (const p of this.pendingPlayers()) {
+        const d = p.draft || { ids: [], blanks: {} };
+        const picked = d.ids.map((id) => p.hand.find((h) => h.id === id)).filter((c) => c && (!c.blank || d.blanks[c.id]));
+        const usable = shuffle(p.hand.filter((c) => !c.blank && !picked.includes(c)));
+        if (picked.length + usable.length < this.black.pick) continue;
+        const chosen = [...picked, ...usable].slice(0, this.black.pick);
+        const played = chosen.map((c) => (c.blank ? { ...c, text: d.blanks[c.id], written: true } : c));
+        p.hand = p.hand.filter((c) => !chosen.includes(c));
+        this.recordSubmission(p, played);
+      }
+      if (this.submissions.length >= 2) {
+        shuffle(this.submissions);
+        this.phase = 'judging';
+      } else {
+        this.abortRound();
+      }
+    } else if (this.phase === 'judging') {
+      if (!this.submissions.length) return;
+      for (const s of this.submissions) s.revealed = true;
+      const s = this.submissions[crypto.randomInt(this.submissions.length)];
+      this.pickWinner(this.czarId, s.id);
+      this.winner.timedOut = true;
+    }
+    this.touch();
+  }
+
   destroy() { Object.values(this.timers).forEach(clearTimeout); }
 
   // Everything about this room for the admin dashboard (never sent to players).
@@ -678,6 +810,10 @@ class Room {
       settings: this.settings,
       black: this.black,
       roundEndsIn: this.phase === 'roundEnd' ? Math.max(0, this.roundEndsAt - Date.now()) : null,
+      nextIn: this.phase === 'roundEnd' ? this.nextIn() : null,
+      lastWinner: this.phase === 'playing' || this.phase === 'judging' ? this.lastWinner : null,
+      // Time left to play (or, for the czar, to pick), in ms; null when there is no time limit.
+      turnEndsIn: this.turnEndsAt && this.turnKey === `${this.phase}:${this.round}` ? Math.max(0, this.turnEndsAt - Date.now()) : null,
       screens: this.screens,
       simSpeed: this.simSpeed,
       focusSub: this.phase === 'judging' ? this.focusSub : null,

@@ -50,7 +50,9 @@ function driveBots(room, onChange) {
       schedule(room, `bot-${bot.id}`, ms, () => {
         if (room.phase !== 'playing' || bot.submitted || bot.id === room.czarId) return;
         const n = room.black.pick;
-        const hand = [...bot.hand].sort(() => Math.random() - 0.5).slice(0, n);
+        const hand = [...bot.hand];
+        for (let i = hand.length - 1; i > 0; i--) { const j = crypto.randomInt(i + 1); [hand[i], hand[j]] = [hand[j], hand[i]]; }
+        hand.length = Math.min(hand.length, n);
         const blanks = Object.fromEntries(hand.filter((c) => c.blank).map((c) => [c.id, pick(BLANK_TEXTS[room.lang] || BLANK_TEXTS.en)]));
         room.submit(bot.id, hand.map((c) => c.id), blanks);
       }, onChange);

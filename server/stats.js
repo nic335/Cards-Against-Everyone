@@ -76,10 +76,16 @@ function shown(black) {
   const c = card('black', black.text);
   bump(c, 'shown');
   c.last = Date.now();
+  c.g = data.games; // game number it was last seen in (see gamesAgo())
   save();
 }
 function dealt(list) {
-  for (const w of list) if (w && !w.blank && w.text) bump(card('white', w.text), 'dealt');
+  for (const w of list) {
+    if (!w || w.blank || !w.text) continue;
+    const c = card('white', w.text);
+    bump(c, 'dealt');
+    c.g = data.games;
+  }
   save();
 }
 function traded(list) {
@@ -118,6 +124,14 @@ function round(black, subs) {
   save();
 }
 
+// ---------- dealing ----------
+// How many games ago a card was last shown (prompt) or dealt (answer), in any room, across restarts:
+// 0 = the game before the one being started. null = never (or before this was recorded).
+function gamesAgo(type, text) {
+  const c = data.cards[keyOf(type, text)];
+  return c && Number.isInteger(c.g) ? Math.max(0, data.games - c.g) : null;
+}
+
 // ---------- the card manager ----------
 // A card's numbers and every combination it was part of, the most played first.
 function usage(type, text, limit = 200) {
@@ -152,6 +166,7 @@ function rename(type, oldText, newText) {
     const to = card(type, newText);
     for (const f of ['shown', 'dealt', 'played', 'wins', 'traded', 'rounds']) if (from[f]) bump(to, f, from[f]);
     to.last = Math.max(to.last || 0, from.last || 0) || undefined;
+    if (Number.isInteger(from.g)) to.g = Math.max(to.g ?? from.g, from.g);
     delete data.cards[ok];
   }
   for (const ck of [...(index.get(ok) || [])]) {
@@ -177,4 +192,4 @@ function rename(type, oldText, newText) {
 // For tests.
 function reset() { data = fresh(); reindex(); }
 
-module.exports = { init, flush, gameStarted, shown, dealt, traded, round, usage, summary, rename, keyOf, reset };
+module.exports = { init, flush, gameStarted, shown, dealt, traded, round, gamesAgo, usage, summary, rename, keyOf, reset };

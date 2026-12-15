@@ -247,7 +247,8 @@ export const confirmSheet = (text) => sheet(
   (el, close) => { $('[data-no]', el).onclick = () => close(false); $('[data-yes]', el).onclick = () => close(true); },
 ).then(Boolean);
 
-export const promptSheet = (title, value = '') => sheet(
+// onInput (optional) hears the text as it is typed.
+export const promptSheet = (title, value = '', onInput) => sheet(
   `<h3>${esc(title)}</h3>
    <div class="stack">
      <textarea class="input" rows="3" maxlength="160" placeholder="${esc(t('blankPlaceholder'))}">${esc(value)}</textarea>
@@ -256,6 +257,7 @@ export const promptSheet = (title, value = '') => sheet(
   (el, close) => {
     const ta = $('textarea', el);
     setTimeout(() => ta.focus(), 250);
+    if (onInput) ta.addEventListener('input', () => onInput(ta.value));
     $('[data-no]', el).onclick = () => close(null);
     $('[data-yes]', el).onclick = () => close(ta.value.trim() || null);
   },

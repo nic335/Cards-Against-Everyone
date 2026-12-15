@@ -125,6 +125,8 @@ function ensureCtx() {
   noise = ctx.createBuffer(1, ctx.sampleRate, ctx.sampleRate);
   const nd = noise.getChannelData(0);
   for (let i = 0; i < nd.length; i++) nd[i] = Math.random() * 2 - 1;
+  // When the browser suspends or resumes audio (tab in the background, phone call, lock screen), bring the music in line.
+  ctx.addEventListener('statechange', () => refreshMusic());
   return ctx;
 }
 
@@ -136,26 +138,74 @@ export function unlock() {
 ['pointerdown', 'keydown', 'touchend'].forEach((ev) => addEventListener(ev, unlock, { capture: true, passive: true }));
 
 // ---------- music ----------
+// One player per track, created once and reused. Each player knows by itself whether it should be heard
+// (`active`), so refreshMusic() can always bring every player in line with what is wanted, instead of
+// trusting a single "current track" that an old play() failure or a skipped fade could leave out of date.
 function player(name) {
   if (players[name]) return players[name];
   const el = new Audio(`/audio/tracks/${name}.mp3`);
   el.loop = false;
   el.preload = 'none';
   el.crossOrigin = 'anonymous';
-  // When a track finishes, the other track of the same part takes over (then back again).
-  el.addEventListener('ended', () => {
-    if (currentTrack !== name) return;
-    const key = `${currentStyle()}:${scene}`;
-    turn[key] = (turn[key] || 0) + 1;
-    currentTrack = null;
-    refreshMusic();
-  });
   const gain = ctx.createGain();
   gain.gain.value = 0;
   ctx.createMediaElementSource(el).connect(gain);
   gain.connect(musicBus);
-  players[name] = { el, gain };
-  return players[name];
+  const p = { name, el, gain, active: false, level: 0, playId: 0, stopTimer: 0 };
+  // When a track finishes, the other track of the same part takes over (then back again).
+  el.addEventListener('ended', () => {
+    if (!p.active) return;
+    p.active = false;
+    p.level = 0;
+    p.gain.gain.cancelScheduledValues(0);
+    p.gain.gain.value = 0;
+    const k = `${currentStyle()}:${scene}`;
+    turn[k] = (turn[k] || 0) + 1;
+    refreshMusic();
+  });
+  players[name] = p;
+  return p;
+}
+
+function rampTo(p, level) {
+  const now = ctx.currentTime;
+  const g = p.gain.gain;
+  g.cancelScheduledValues(now);
+  g.setValueAtTime(g.value, now);
+  g.linearRampToValueAtTime(level, now + FADE);
+  p.level = level;
+}
+
+// Fades a player out and pauses it. Without a running audio context there is nothing to fade with
+// (and some browsers then send the element straight to the speakers), so it is paused and muted at once.
+function stopPlayer(p, now) {
+  p.active = false;
+  p.playId++; // a play() still loading must not count any more
+  clearTimeout(p.stopTimer);
+  if (now || !ctx || ctx.state !== 'running') {
+    p.el.pause();
+    p.el.muted = true;
+    p.gain.gain.cancelScheduledValues(0);
+    p.gain.gain.value = 0;
+    p.level = 0;
+    return;
+  }
+  if (p.level > 0 || !p.el.paused) rampTo(p, 0);
+  p.stopTimer = setTimeout(() => { if (!p.active) { p.el.pause(); p.el.muted = true; } }, FADE * 1000 + 100);
+}
+
+function startPlayer(p) {
+  clearTimeout(p.stopTimer);
+  p.active = true;
+  p.el.muted = false;
+  const id = ++p.playId;
+  p.el.play().catch(() => {
+    // Only the latest play() of a player that should still be heard counts; an old one that failed
+    // (for example because a fade-out paused it while it was loading) changes nothing.
+    if (id !== p.playId || !p.active) return;
+    stopPlayer(p, true);
+    if (currentTrack === p.name) { currentTrack = null; trackListeners.forEach((fn) => fn()); }
+  });
 }
 
 // The track for a style and part right now (a part's tracks alternate as each one ends).
@@ -179,29 +229,23 @@ export function setScene(next, screensConnected = 0) {
 
 function refreshMusic() {
   wantMusic = !!scene && musicEnabled(lastScreens);
-  if (!ctx || ctx.state !== 'running') return;
+  const running = !!ctx && ctx.state === 'running';
   // Players are keyed by track, so switching style crossfades to the new style's track for this scene.
   // Coming back to a part resumes its track where it was paused.
-  const target = wantMusic ? trackFor(currentStyle(), scene) : null;
-  if (target === currentTrack) return;
-  const now = ctx.currentTime;
-  for (const [name, p] of Object.entries(players)) {
-    if (name === target) continue;
-    p.gain.gain.cancelScheduledValues(now);
-    p.gain.gain.setValueAtTime(p.gain.gain.value, now);
-    p.gain.gain.linearRampToValueAtTime(0, now + FADE);
-    clearTimeout(p.stopTimer);
-    p.stopTimer = setTimeout(() => { if (currentTrack !== name) p.el.pause(); }, FADE * 1000 + 100);
+  const target = running && wantMusic ? trackFor(currentStyle(), scene) : null;
+  // Every other player is silenced, every time: nothing may keep playing once music is off.
+  for (const p of Object.values(players)) {
+    if (p.name !== target && (p.active || !p.el.paused || p.level > 0)) stopPlayer(p, !running);
   }
+  const prev = currentTrack;
   currentTrack = target;
-  trackListeners.forEach((fn) => fn());
-  if (!target) return;
-  const p = player(target);
-  clearTimeout(p.stopTimer);
-  p.el.play().catch(() => { currentTrack = null; trackListeners.forEach((fn) => fn()); });
-  p.gain.gain.cancelScheduledValues(now);
-  p.gain.gain.setValueAtTime(p.gain.gain.value, now);
-  p.gain.gain.linearRampToValueAtTime(SCENE_VOL[scene] ?? 0.5, now + FADE);
+  if (target) {
+    const p = player(target);
+    const level = SCENE_VOL[scene] ?? 0.5;
+    if (!p.active) startPlayer(p);
+    if (p.level !== level) rampTo(p, level);
+  }
+  if (prev !== currentTrack) trackListeners.forEach((fn) => fn());
 }
 
 export function duck(seconds = 2, level = 0.25) {
@@ -290,6 +334,18 @@ const SFX = {
     n.forEach((f, i) => brass(t + i * 0.12, f, 0.16));
     [523.25, 659.25, 783.99, 1046.5].forEach((f) => brass(t + 0.4, f, 1.1, 0.07));
     noiseHit(t + 0.4, { freq: 6000, type: 'highpass', peak: 0.2, decay: 1.2 });
+  },
+  // Countdown for a time limit's last seconds: u goes from 0 (10 s left) to 1 (1 s left), so each
+  // tick is higher, louder and gets a second beat, like a clock speeding up.
+  tick: (t, u = 0) => {
+    const f = 880 * 2 ** (u * 0.75);
+    tone(t, { freq: f, type: 'square', peak: 0.05 + 0.07 * u, decay: 0.07 });
+    noiseHit(t, { freq: 5000, q: 3, peak: 0.12 + 0.12 * u, decay: 0.025 });
+    if (u >= 0.5) tone(t + 0.25, { freq: f * 0.75, type: 'square', peak: 0.04 + 0.05 * u, decay: 0.05 });
+  },
+  timeUp: (t) => {
+    tone(t, { freq: 220, to: 110, type: 'sawtooth', peak: 0.18, attack: 0.01, decay: 0.6 });
+    tone(t, { freq: 233, to: 116, type: 'sawtooth', peak: 0.14, attack: 0.01, decay: 0.6 });
   },
   sad: (t) => [392, 370, 349, 330].forEach((f, i) => tone(t + i * 0.28, { freq: f, type: 'triangle', peak: 0.15, decay: i === 3 ? 0.9 : 0.26, send: true })),
 };

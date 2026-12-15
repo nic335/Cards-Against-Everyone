@@ -53,7 +53,7 @@ It runs as one small Node.js server that you host yourself: on your computer for
 - Rejoin automatically after closing the tab or losing the connection; lost your session? Join again with the same name and get your seat back. A second tab never steals your game
 - Every black card comes up once before any repeats, even over several games in the same room
 
-**House rules**: Rando Cardrissian (a bot that plays random cards), Rebooting the Universe (trade a point for a new hand), Dump & Trade (everyone votes to swap their hands for new cards), blank cards, points to win, hand size, player limit, and public or private
+**House rules**: Rando Cardrissian (a bot that plays random cards), Rebooting the Universe (trade a point for a new hand), Dump & Trade (everyone votes to swap their hands for new cards), time limits to play and to judge, winner judges next, blank cards, points to win, hand size, player limit, and public or private
 
 **The TV screen**: a 16:9 board for a TV or a Discord screen share, with the room code, live scoreboard, card reveals and music. It scales to any screen and any number of players, and it can be cast to a Chromecast
 
@@ -153,7 +153,9 @@ All settings are chosen by the host in the lobby and locked once the game starts
 | **Blank cards in deck** | 5 (0–50) | Write-in cards mixed into the white deck. |
 | **Rando Cardrissian** | Off | A bot that plays a random card every round. If Rando wins the game, everyone goes home in shame. |
 | **Rebooting the Universe** | On | Spend 1 point to throw away your hand and draw a new one. |
+| **Who judges next** | Take turns | **Take turns**: the judge (Card Czar) goes around the table in order. **Last winner**: the first judge is picked at random, then whoever won a round judges the next one. If there's no winner to hand it to (the round was cancelled, Rando won, or the winner left or dropped out), it goes to the next player in order. |
 | **Dump & Trade** | Off (every 1–20 rounds) | Every X rounds (counted from the start or the last one), a **♻ Dump & Trade** button appears at the top of the game. Once every connected player has tapped it, everybody's hand is thrown away and replaced with new cards, at no cost. Tap again to take your vote back. Until then, the button counts down the rounds left. |
+| **Time to play** / **Time to judge** | Off (30 s – 5 min) | A countdown shows at the top of every phone and on the TV, and turns red in the last 10 seconds. When time to play runs out, everyone who hasn't played plays random cards from their hand (never a blank) and judging starts. When time to judge runs out, every card is turned over and a random one wins. |
 | **Public game** | Off | Lists the game under **Open games** on the home screen, so anyone can join with one tap instead of typing the code. Full games aren't listed. The host can switch it at any time, even mid-game. |
 | **Card editing** | Off | Opens the shared, live [Card Library](#card-library-edit-cards-together-live) for this room. |
 | **Room music** | Classic | The music style every phone and the TV play. The host can also change it mid-game from the Sound menu. Each player can opt out and pick their own style under **My music**. |

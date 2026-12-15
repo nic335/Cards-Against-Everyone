@@ -174,6 +174,37 @@ socket.on('disconnect', (reason) => {
   const c = $('#conn'); c.textContent = t('reconnecting'); c.classList.remove('hidden');
 });
 socket.on('state', (s) => { prevState = state; state = s; render(); });
+// ---------- play/judge time limit ----------
+// The server sends the time left (turnEndsIn, ms); every [data-turn-clock] element counts it down.
+let turnDeadline = null;
+let lastTick = null;
+const fmtClock = (ms) => { const sec = Math.ceil(ms / 1000); return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, '0')}`; };
+const fmtTurnTime = (v) => (!v ? t('off') : v >= 60 && v % 60 === 0 ? `${v / 60} min` : `${v} s`);
+function tickClocks() {
+  const left = turnDeadline === null ? null : Math.max(0, turnDeadline - Date.now());
+  document.querySelectorAll('[data-turn-clock]').forEach((n) => {
+    n.classList.toggle('hidden', left === null);
+    n.classList.toggle('low', left !== null && left <= 10000);
+    const html = left === null ? '' : `<span class="ic">⏱</span><b>${fmtClock(left)}</b>`;
+    if (n.innerHTML !== html) n.innerHTML = html;
+  });
+  // The last 10 seconds tick (faster and higher toward the end), then a buzzer at zero.
+  if (left === null || left > 10000) { lastTick = null; return; }
+  const sec = Math.ceil(left / 1000);
+  const key = `${state?.round}:${state?.phase}:${sec}`;
+  if (key === lastTick) return;
+  lastTick = key;
+  if (sec > 0) audio.sfx('tick', (10 - sec) / 9); else audio.sfx('timeUp');
+}
+socket.on('state', (s) => {
+  // The server usually moves on a moment before this screen's clock reaches zero: buzz anyway.
+  const ended = turnDeadline !== null && lastTick && !lastTick.endsWith(':0') && turnDeadline - Date.now() < 1500
+    && (s.turnEndsIn == null || s.phase !== prevState?.phase || s.round !== prevState?.round);
+  if (ended) audio.sfx('timeUp');
+  turnDeadline = s.turnEndsIn == null ? null : Date.now() + s.turnEndsIn;
+  tickClocks();
+});
+setInterval(tickClocks, 250);
 // ---------- hand activity for the TV screen ----------
 // Tells the TV what this player is doing with their hand (never which cards), throttled.
 let actTimer = null;
@@ -674,6 +705,14 @@ function Lobby() {
     const stepper = (key, min, max, fmt = (v) => v) => `<div class="stepper">
         <button ${dis} data-step="${key}" data-d="-1" data-min="${min}" data-max="${max}">−</button><span>${esc(String(fmt(s[key])))}</span>
         <button ${dis} data-step="${key}" data-d="1" data-min="${min}" data-max="${max}">+</button></div>`;
+    // Steps through a fixed list of values (the time limits).
+    const cycle = (key, values, fmt) => {
+      const i = Math.max(0, values.indexOf(s[key] || 0));
+      return `<div class="stepper">
+        <button ${dis} data-cycle="${key}" data-v="${values[Math.max(0, i - 1)]}">−</button><span>${esc(fmt(s[key] || 0))}</span>
+        <button ${dis} data-cycle="${key}" data-v="${values[Math.min(values.length - 1, i + 1)]}">+</button></div>`;
+    };
+    const TURN_TIMES = [0, 30, 45, 60, 90, 120, 180, 300];
     const sw = (key) => `<label class="switch"><input type="checkbox" ${dis} data-switch="${key}" ${s[key] ? 'checked' : ''}><span></span></label>`;
     const box = $('#settings', el);
     // Redrawn on every change: keep each column where the player had scrolled it.
@@ -687,6 +726,10 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('blanks'))}</b></div>${stepper('blanks', 0, 50)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('rando'))}</b><small>${esc(t('randoDesc'))}</small></div>${sw('rando')}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('redraw'))}</b><small>${esc(t('redrawDesc'))}</small></div>${sw('redraw')}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('czarMode'))}</b><small>${esc(t('czarModeDesc'))}</small></div>
+        <select class="select" data-czar-mode ${dis}>${['rotate', 'winner'].map((m) => `<option value="${m}" ${(s.czarMode || 'rotate') === m ? 'selected' : ''}>${esc(t(`czarMode_${m}`))}</option>`).join('')}</select></div>
+      <div class="setting"><div class="s-label"><b>${esc(t('playTime'))}</b><small>${esc(t('playTimeDesc'))}</small></div>${cycle('playTime', TURN_TIMES, fmtTurnTime)}</div>
+      <div class="setting"><div class="s-label"><b>${esc(t('judgeTime'))}</b><small>${esc(t('judgeTimeDesc'))}</small></div>${cycle('judgeTime', TURN_TIMES, fmtTurnTime)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('dumpTrade'))}</b><small>${esc(t('dumpTradeDesc'))}</small></div>${stepper('dumpTrade', 0, 20, (v) => (v ? t('everyN', v) : t('off')))}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>
         <label class="switch"><input type="checkbox" ${dis} data-public ${s.public ? 'checked' : ''}><span></span></label></div>
@@ -710,6 +753,9 @@ function Lobby() {
         if (v !== s[k]) send({ [k]: v });
       };
     });
+    box.querySelectorAll('[data-cycle]').forEach((b) => {
+      b.onclick = () => { const k = b.dataset.cycle; if (+b.dataset.v !== (s[k] || 0)) send({ [k]: +b.dataset.v }); };
+    });
     box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
     $('[data-public]', box).onchange = (e) => act('room:public', { on: e.target.checked });
     // Pulls new cards into the list (and their counts), e.g. cards just added to a pack in the Workshop.
@@ -720,6 +766,7 @@ function Lobby() {
       update();
       toast(t('packsReloaded'));
     };
+    $('[data-czar-mode]', box).onchange = (e) => send({ czarMode: e.target.value });
     $('[data-music]', box).onchange = (e) => { audio.unlock(); send({ musicStyle: e.target.value }); };
     box.querySelectorAll('[data-pack]').forEach((b) => {
       b.onclick = () => {
@@ -772,6 +819,7 @@ function Game() {
       <div class="round" id="round"></div>
       <div class="spacer"></div>
       ${state.settings.cardEditing ? `<button class="icon-btn" id="lib" aria-label="${esc(t('library'))}">${ICONS.library}</button>` : ''}
+      <span class="turn-clock hidden" data-turn-clock></span>
       <button class="dump-pill hidden" id="dump"></button>
       ${soundButton()}
       <button class="score-pill" id="scores"></button>
@@ -804,6 +852,20 @@ function Game() {
   let blackKey = '';
   let centerMode = '';
   let lastScore = null;
+  // Dump & Trade nudge: once a third of the players have voted and a minute has passed, the pill
+  // briefly pops now and then for players who haven't voted yet.
+  const NUDGE_AFTER = 60000, NUDGE_EVERY = 60000;
+  let dumpSince = 0, lastNudge = 0;
+  const nudgeTimer = setInterval(() => {
+    const d = state?.dump, btn = $('#dump', el);
+    const waiting = d && d.readyIn === 0 && d.votes.length > 0 && d.votes.length * 3 >= d.needed && state.me && !d.votes.includes(state.me.id);
+    if (!waiting) { dumpSince = 0; return; }
+    const now = Date.now();
+    if (!dumpSince) { dumpSince = now; lastNudge = 0; }
+    if (now - dumpSince < NUDGE_AFTER || now - lastNudge < NUDGE_EVERY) return;
+    lastNudge = now;
+    btn.classList.remove('nudge'); void btn.offsetWidth; btn.classList.add('nudge');
+  }, 1000);
 
   const me = () => state.me;
   const isCzar = () => state.czarId === state.me?.id;
@@ -844,19 +906,22 @@ function Game() {
 
   function statusInfo() {
     const pick = state.black.pick;
+    // A reminder of who won the round before, in case someone missed the winner screen.
+    const lw = state.lastWinner;
+    const recap = lw ? (lw.playerId === me().id ? t('lastRoundYou') : t('lastRoundWon', lw.name)) : '';
     if (state.phase === 'playing') {
-      if (isCzar()) return [t('youAreCzar'), 'czar'];
-      if (me().submitted) return [t('played'), 'good'];
-      return [t('pickCards', pick), ''];
+      if (isCzar()) return [t('youAreCzar'), 'czar', recap];
+      if (me().submitted) return [t('played'), 'good', recap];
+      return [t('pickCards', pick), '', recap];
     }
     if (state.phase === 'judging') {
-      if (isCzar()) return [state.submissions.some((s) => !s.revealed) ? t('tapToReveal') : t('tapToPick'), 'czar'];
-      return [t('czarIsJudging', nameOf(state.czarId)), ''];
+      if (isCzar()) return [state.submissions.some((s) => !s.revealed) ? t('tapToReveal') : t('tapToPick'), 'czar', recap];
+      return [t('czarIsJudging', nameOf(state.czarId)), '', recap];
     }
     if (state.winner) {
       if (!revealReady()) return [t('andTheWinnerIs'), 'suspense'];
       const mine = state.winner.playerId === me().id;
-      return [mine ? t('youWin') : t('wins', state.winner.name), mine ? 'good' : 'czar', quipFor(state)];
+      return [mine ? t('youWin') : t('wins', state.winner.name), mine ? 'good' : 'czar', state.winner.timedOut ? t('timeUpRandom') : quipFor(state)];
     }
     return ['', ''];
   }
@@ -938,24 +1003,40 @@ function Game() {
     return node;
   }
 
+  // The server keeps your picks (and blank texts) so that if time runs out it plays those, not random cards.
+  let draftTimer = null;
+  function sendDraft(ids = ui.selected, blanks = ui.blanks) {
+    clearTimeout(draftTimer);
+    draftTimer = setTimeout(() => {
+      socket.emit('game:draft', { cardIds: ids, blanks: Object.fromEntries(ids.filter((id) => blanks[id]).map((id) => [id, blanks[id]])) });
+    }, 150);
+  }
+  // Your picks after choosing card id: with your picks full, the last one is swapped out.
+  const withPick = (sel, id, pick) => (pick === 1 ? [id] : sel.length < pick ? [...sel, id] : [...sel.slice(0, -1), id]);
+
   async function onCardTap(c) {
     if (state.phase !== 'playing' || isCzar() || me().submitted) return;
     const pick = state.black.pick;
     const idx = ui.selected.indexOf(c.id);
-    if (idx >= 0) { ui.selected.splice(idx, 1); vibrate(8); audio.sfx('tap'); handActivity('select'); update(); return; }
+    if (idx >= 0) { ui.selected.splice(idx, 1); vibrate(8); audio.sfx('tap'); handActivity('select'); sendDraft(); update(); return; }
     if (c.blank) {
       handActivity('write');
-      const text = await promptSheet(t('blankTitle'), ui.blanks[c.id] || '');
-      if (!text) { handActivity('select'); return; }
+      const round = state.round;
+      // While you write, the text so far counts as played if time runs out.
+      const text = await promptSheet(t('blankTitle'), ui.blanks[c.id] || '', (typed) => {
+        if (state.round === round) sendDraft(withPick(ui.selected, c.id, pick), { ...ui.blanks, [c.id]: typed.trim() });
+      });
+      // Time ran out (or the round changed) while writing: the card is gone or already played.
+      if (state.phase !== 'playing' || state.round !== round || me().submitted || !me().hand.some((h) => h.id === c.id)) return;
+      if (!text) { handActivity('select'); sendDraft(); return; }
       ui.blanks[c.id] = text;
       const node = $(`#hand [data-key="${c.id}"]`, el);
       if (node) { $('.card-text', node).textContent = text; node.classList.add('written'); }
     }
     // Tapping a new card while your picks are full swaps one out: the TV shows that as a change of mind.
     const swapped = ui.selected.length > 0 && (pick === 1 || ui.selected.length >= pick);
-    if (pick === 1) ui.selected = [c.id];
-    else if (ui.selected.length < pick) ui.selected.push(c.id);
-    else { ui.selected.pop(); ui.selected.push(c.id); }
+    ui.selected = withPick(ui.selected, c.id, pick);
+    sendDraft();
     vibrate(12);
     audio.sfx('select');
     handActivity(swapped ? 'swap' : 'select');
@@ -1018,10 +1099,19 @@ function Game() {
     } else if (state.phase === 'roundEnd') {
       const canNext = isCzar() || isHost();
       const secs = Math.max(0, state.roundEndsIn || 0) / 1000;
-      aKey = `next:${state.round}:${canNext}`;
+      // "Next round" sits where "Pick winner" was: it stays disabled until everyone has seen the
+      // winner (the server refuses it before then too), so a double tap can't skip the reveal.
+      if (ui.nextRound !== state.round) {
+        ui.nextRound = state.round;
+        ui.nextAt = Date.now() + (state.nextIn || 0);
+        clearTimeout(ui.nextTimer);
+        if (canNext && state.nextIn) ui.nextTimer = setTimeout(render, state.nextIn + 50);
+      }
+      const nextOk = Date.now() >= ui.nextAt && revealReady();
+      aKey = `next:${state.round}:${canNext}:${nextOk}`;
       aHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;flex:1">
         <div class="timer-bar"><i style="animation-duration:${secs}s"></i></div>
-        ${canNext ? `<button class="btn primary" data-next style="min-width:200px">${esc(t('nextRound'))}</button>` : ''}</div>`;
+        ${canNext ? `<button class="btn primary" data-next style="min-width:200px" ${nextOk ? '' : 'disabled'}>${esc(t('nextRound'))}</button>` : ''}</div>`;
     }
     if (hint.textContent !== hintText) hint.textContent = hintText;
     if (actions.dataset.k !== aKey) {
@@ -1029,8 +1119,8 @@ function Game() {
       actions.innerHTML = aHtml;
       $('[data-play]', actions)?.addEventListener('click', submit);
       $('[data-redraw]', actions)?.addEventListener('click', async () => { if (await confirmSheet(t('redrawConfirm'))) act('game:redraw'); });
-      $('[data-pick]', actions)?.addEventListener('click', () => act('game:pick', { submissionId: ui.focusSub }));
-      $('[data-next]', actions)?.addEventListener('click', () => act('game:next'));
+      $('[data-pick]', actions)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; act('game:pick', { submissionId: ui.focusSub }); });
+      $('[data-next]', actions)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; act('game:next'); });
     }
     area.classList.toggle('hidden', !playing && !aHtml);
   }
@@ -1071,7 +1161,7 @@ function Game() {
     updateCenter();
     updateHand();
   }
-  return { el, update };
+  return { el, update, destroy: () => clearInterval(nudgeTimer) };
 }
 
 function showScores() {
@@ -1880,6 +1970,7 @@ function Stream() {
       <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
       <div class="st-music" id="np"></div>
       <div class="st-round" id="round"></div>
+      <div class="st-clock hidden" data-turn-clock></div>
       <div class="st-join" id="join"></div>
     </header>
     <main class="st-main" id="main"></main>
@@ -2128,7 +2219,7 @@ function Stream() {
     const focus = ph === 'judging' ? state.focusSub : ready ? state.winner?.submissionId : null;
     const sub = state.submissions.find((s) => s.id === focus);
     black($('#sb', el), sub?.cards ? sub.cards.map((c) => c.text) : null);
-    if (ph === 'judging') status(t('czarIsJudging', nameOf(state.czarId)));
+    if (ph === 'judging') status(t('czarIsJudging', nameOf(state.czarId)), '', state.lastWinner ? t('lastRoundWon', state.lastWinner.name) : '');
     else if (!ready) status(t('andTheWinnerIs'), 'suspense');
     else status(t('wins', state.winner?.name || '?'), 'czar', quipFor(state));
     const subs = $('#subs', el);

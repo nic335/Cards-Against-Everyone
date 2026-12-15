@@ -161,6 +161,8 @@ function changedPacks(req) {
   const m = /^\/api\/(?:custom-packs|packs)\/([^/]+)/.exec(url);
   return m ? [decodeURIComponent(m[1])] : null;
 }
+// Blank cards played in a game land in the Improvisation pack (see saveImprovised in cards.js).
+cards.setOnImprovised((id) => io.to('mgr').emit('mgr:changed', { packs: [id], by: '', name: '' }));
 app.use(['/api/custom-packs', '/api/community', '/api/packs'], (req, res, next) => {
   if (req.method === 'GET') return next();
   res.on('finish', () => {
@@ -416,6 +418,7 @@ function relayHandActivity(room, playerId, kind, selected) {
 function broadcast(room) {
   room.emitActivity ??= (pid, kind, selected) => relayHandActivity(room, pid, kind, selected);
   room.screens = io.sockets.adapter.rooms.get(watchRoom(room.code))?.size || 0;
+  room.syncTurnTimer(); // starts or drops the play/judge countdown when the phase changed
   for (const p of room.players.values()) {
     if (p.socketId) io.to(p.socketId).emit('state', room.viewFor(p.id));
   }
@@ -570,6 +573,11 @@ io.on('connection', (socket) => {
   handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
   handle('deck:refresh', () => { const { room, pid } = current(); return room.refreshDecks(pid); });
   handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
+  // Picks not played yet, used if time runs out (no broadcast: nobody else sees them).
+  socket.on('game:draft', (d) => {
+    const room = rooms.get(socket.data.code);
+    if (room && room.players.has(socket.data.playerId)) room.setDraft(socket.data.playerId, d?.cardIds, d?.blanks);
+  });
   handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });
   handle('game:pick', ({ submissionId }) => { const { room, pid } = current(); room.pickWinner(pid, submissionId); });
   handle('game:focus', ({ submissionId }) => { const { room, pid } = current(); room.setFocus(pid, submissionId); });

@@ -6,6 +6,8 @@ const os = require('node:os');
 const path = require('node:path');
 const { io } = require('socket.io-client');
 
+// Most tests move on from the winner screen right away; the minimum reveal has its own test.
+process.env.MIN_REVEAL_MS = '0';
 const PORT = 3999;
 const URL = `http://localhost:${PORT}`;
 let server;
@@ -21,7 +23,13 @@ before(async () => {
 
 const sockets = [];
 afterEach(() => { sockets.splice(0).forEach((s) => s.disconnect()); });
-after(() => { server.kill(); fs.rmSync(dataDir, { recursive: true, force: true }); });
+// The server saves pending changes when it stops, so wait for it before removing its data folder.
+after(async () => {
+  const exited = new Promise((r) => server.once('exit', r));
+  server.kill();
+  await exited;
+  fs.rmSync(dataDir, { recursive: true, force: true });
+});
 
 function client() {
   const s = io(URL, { transports: ['websocket'], forceNew: true });
@@ -347,6 +355,49 @@ test('blank cards, rando and czar leaving', async () => {
   [a, b].forEach((s) => s.disconnect());
 });
 
+test('played blank cards are kept in the Improvisation pack', async () => {
+  const [a, b, c] = [client(), client(), client()];
+  const { code } = await a.call('room:create', { name: 'Ann', lang: 'en' });
+  await b.call('room:join', { code, name: 'Ben' });
+  await c.call('room:join', { code, name: 'Cat' });
+  await a.call('settings:update', { ...a.state.settings, blanks: 50, scoreToWin: 10, packs: ['en-dad', 'en-food', 'en-www'] });
+  assert.ok((await a.call('game:start')).ok);
+  const written = new Set();
+  for (let round = 0; round < 6 && !written.size; round++) {
+    await until(() => [a, b, c].every((s) => s.state?.phase === 'playing'));
+    const czar = [a, b, c].find((s) => s.state.czarId === s.state.me.id);
+    for (const s of [a, b, c].filter((x) => x !== czar)) {
+      const chosen = [...s.state.me.hand].sort((x, y) => y.blank - x.blank).slice(0, s.state.black.pick);
+      // Both players write the same text: it is saved once.
+      const blanks = Object.fromEntries(chosen.filter((x) => x.blank).map((x, i) => [x.id, `Improvised ${round}-${i}`]));
+      Object.values(blanks).forEach((t) => written.add(t));
+      assert.ok((await s.call('game:submit', { cardIds: chosen.map((x) => x.id), blanks })).ok);
+    }
+    await until(() => czar.state.phase === 'judging');
+    for (const sub of czar.state.submissions) await czar.call('game:reveal', { submissionId: sub.id });
+    if (written.size) {
+      const before = await (await fetch(`${URL}/api/packs`)).json();
+      assert.ok(!before.some((p) => p.id === 'custom-improv-en' && p.white >= written.size), 'not saved before judging');
+    }
+    assert.ok((await czar.call('game:pick', { submissionId: czar.state.submissions[0].id })).ok);
+    await until(() => czar.state.phase === 'roundEnd');
+    await czar.call('game:next');
+  }
+  assert.ok(written.size, 'someone played a blank card');
+  const list = await (await fetch(`${URL}/api/packs`)).json();
+  const summary = list.find((p) => p.id === 'custom-improv-en');
+  assert.ok(summary && summary.custom && summary.name === 'Improvisation' && summary.lang === 'en');
+  const pack = await (await fetch(`${URL}/api/packs/custom-improv-en`)).json();
+  assert.deepStrictEqual(new Set(pack.cards.map((x) => x.text)), written);
+  assert.ok(pack.cards.every((x) => x.type === 'white' && ['Ben', 'Cat', 'Ann'].includes(x.author)));
+  // Selectable in a lobby like any other pack.
+  const d = client();
+  await d.call('room:create', { name: 'Dee', lang: 'en' });
+  await until(() => d.state);
+  assert.ok((await d.call('settings:update', { ...d.state.settings, packs: ['custom-improv-en'] })).ok);
+  await until(() => d.state.settings.packs.includes('custom-improv-en'));
+});
+
 test('card library: setting, live presence, edit locks, create and remove', async () => {
   const [a, b, c] = [client(), client(), client()];
   const events = { b: [], c: [] };
@@ -422,6 +473,37 @@ test('card library: setting, live presence, edit locks, create and remove', asyn
   assert.strictEqual((await a.call('settings:update', { cardEditing: false })).error, 'game_in_progress');
 });
 
+test('when time runs out, the cards a player picked (and written blanks) are played', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('TIME', 'en', () => {});
+  const host = room.addPlayer('Host');
+  room.addPlayer('P2');
+  room.addPlayer('P3');
+  room.updateSettings(host.id, { ...room.settings, blanks: 50, packs: ['en-dad', 'en-food', 'en-www'] });
+  room.start(host.id);
+  const [p, q] = [...room.players.values()].filter((x) => x.id !== room.czarId);
+  const pick = room.black.pick;
+  const blank = p.hand.find((c) => c.blank);
+  const others = p.hand.filter((c) => !c.blank).slice(0, pick - 1);
+  assert.ok(blank && others.length === pick - 1);
+  const ids = [blank.id, ...others.map((c) => c.id)];
+  room.setDraft(p.id, [...ids, 999], { [blank.id]: '  Half   written ' });
+  // A blank picked but not written yet is never played empty.
+  const qBlank = q.hand.find((c) => c.blank);
+  if (qBlank) room.setDraft(q.id, [qBlank.id], {});
+  room.timeUp();
+  assert.strictEqual(room.phase, 'judging');
+  const mine = room.submissions.find((x) => x.playerId === p.id);
+  assert.deepStrictEqual(mine.cards.map((c) => c.id), ids);
+  assert.strictEqual(mine.cards[0].text, 'Half written');
+  assert.ok(mine.cards[0].written);
+  assert.ok(ids.every((id) => !p.hand.some((c) => c.id === id)));
+  const theirs = room.submissions.find((x) => x.playerId === q.id);
+  assert.strictEqual(theirs.cards.length, pick);
+  assert.ok(theirs.cards.every((c) => !c.blank));
+  room.destroy();
+});
+
 test('card library changes reach the decks (before and during a game)', () => {
   const { Room } = require('../server/game');
   const room = new Room('TEST', 'en', () => {});
@@ -489,6 +571,89 @@ test('black cards: no duplicates, and no repeats across games until the whole de
   assert.strictEqual(new Set(drawn.slice(0, total)).size, total, 'every prompt shows once before any repeats');
   assert.strictEqual(new Set(drawn.slice(total)).size, drawn.length - total, 'the next cycle has no repeats either');
   room.destroy();
+});
+
+test('judge selection: rotate in order by default, or the last winner judges next', () => {
+  const { Room, RANDO_ID } = require('../server/game');
+  const playRound = (room, winnerId) => {
+    for (const p of room.players.values()) {
+      if (p.isBot || p.id === room.czarId || p.submitted) continue;
+      room.submit(p.id, p.hand.slice(0, room.black.pick).map((c) => c.id), Object.fromEntries(p.hand.slice(0, room.black.pick).filter((c) => c.blank).map((c) => [c.id, 'x'])));
+    }
+    for (const s of room.submissions) room.reveal(room.czarId, s.id);
+    room.pickWinner(room.czarId, room.submissions.find((s) => s.playerId === winnerId).id);
+    room.next(room.czarId);
+  };
+  const setup = (code, settings) => {
+    const room = new Room(code, 'en', () => {});
+    const ps = ['A', 'B', 'C', 'D'].map((n) => room.addPlayer(n));
+    room.updateSettings(ps[0].id, { ...room.settings, packs: ['en-base'], blanks: 0, scoreToWin: 30, ...settings });
+    return { room, ps };
+  };
+
+  // Default: around the table in order.
+  const r1 = setup('ROT', {});
+  assert.strictEqual(r1.room.settings.czarMode, 'rotate');
+  r1.room.start(r1.ps[0].id);
+  assert.strictEqual(r1.room.czarId, r1.ps[0].id);
+  playRound(r1.room, r1.ps[3].id);
+  assert.strictEqual(r1.room.czarId, r1.ps[1].id, 'the winner does not matter in rotate mode');
+  r1.room.destroy();
+
+  // An unknown value is ignored.
+  const r0 = setup('BAD', { czarMode: 'nonsense' });
+  assert.strictEqual(r0.room.settings.czarMode, 'rotate');
+  r0.room.destroy();
+
+  // Winner mode: the first judge is random (every player gets picked over enough games).
+  const firsts = new Set();
+  const r2 = setup('WIN', { czarMode: 'winner' });
+  for (let i = 0; i < 60; i++) { r2.room.start(r2.ps[0].id); firsts.add(r2.room.czarId); r2.room.endGame(null); }
+  assert.strictEqual(firsts.size, 4, 'any player can be the first judge');
+
+  r2.room.start(r2.ps[0].id);
+  const others = () => r2.ps.filter((p) => p.id !== r2.room.czarId);
+  let w = others()[1];
+  playRound(r2.room, w.id);
+  assert.strictEqual(r2.room.czarId, w.id, 'the last winner judges');
+  w = others()[2];
+  playRound(r2.room, w.id);
+  assert.strictEqual(r2.room.czarId, w.id);
+
+  // A cancelled round (the judge left): the role moves to the next player in order.
+  const order = () => r2.room.order.filter((id) => !r2.room.players.get(id).isBot);
+  r2.room.addPlayer('E');
+  const before = order();
+  const leaving = r2.room.czarId;
+  const expected = before[(before.indexOf(leaving) + 1) % before.length];
+  r2.room.removePlayer(leaving);
+  assert.strictEqual(r2.room.phase, 'playing');
+  assert.strictEqual(r2.room.czarId, expected, 'cancelled round: next in order');
+
+  // The winner left during the round-end pause: next in order instead.
+  w = r2.ps.find((p) => r2.room.players.has(p.id) && p.id !== r2.room.czarId);
+  const judge = r2.room.czarId;
+  for (const p of r2.room.players.values()) {
+    if (p.id === judge) continue;
+    r2.room.submit(p.id, p.hand.slice(0, r2.room.black.pick).map((c) => c.id));
+  }
+  for (const s of r2.room.submissions) r2.room.reveal(judge, s.id);
+  r2.room.pickWinner(judge, r2.room.submissions.find((s) => s.playerId === w.id).id);
+  r2.room.removePlayer(w.id);
+  assert.strictEqual(r2.room.phase, 'roundEnd');
+  r2.room.next(judge);
+  const ord2 = order();
+  assert.strictEqual(r2.room.czarId, ord2[(ord2.indexOf(judge) + 1) % ord2.length], 'winner gone: next in order');
+  r2.room.destroy();
+
+  // Rando wins: a bot cannot judge, so it moves to the next player in order.
+  const r3 = setup('RAN', { czarMode: 'winner', rando: true });
+  r3.room.start(r3.ps[0].id);
+  const judge3 = r3.room.czarId;
+  const humans3 = r3.room.order.filter((id) => id !== RANDO_ID);
+  playRound(r3.room, RANDO_ID);
+  assert.strictEqual(r3.room.czarId, humans3[(humans3.indexOf(judge3) + 1) % humans3.length]);
+  r3.room.destroy();
 });
 
 test('a player who lost their session gets their seat back by name, only while disconnected', async () => {
@@ -1100,4 +1265,110 @@ test('dump & trade: every N rounds, everyone votes, every hand is replaced', () 
   assert.throws(() => room.voteDump(a.id), /not_allowed/);
   assert.strictEqual(room.viewFor(a.id).dump, null);
   room.destroy();
+});
+
+test('time limits: random cards are played for whoever ran out of time, then a random card wins', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  let changes = 0;
+  const room = new Room('TIME', 'en', () => { changes += 1; });
+  const a = room.addPlayer('A');
+  const b = room.addPlayer('B');
+  const c = room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0, playTime: 30, judgeTime: 45 });
+  assert.deepStrictEqual([room.settings.playTime, room.settings.judgeTime], [30, 45]);
+  room.updateSettings(a.id, { ...room.settings, playTime: 17 }); // not one of the choices: unchanged
+  assert.strictEqual(room.settings.playTime, 30);
+
+  room.start(a.id);
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, 30000);
+  const players = [a, b, c].filter((p) => p.id !== room.czarId);
+  const pick = room.black.pick;
+  room.submit(players[0].id, players[0].hand.slice(0, pick).map((x) => x.id));
+  room.syncTurnTimer(); // same phase and round: the countdown keeps going
+  t.mock.timers.tick(20000);
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, 10000);
+  const handBefore = players[1].hand.length;
+  t.mock.timers.tick(10000);
+  assert.strictEqual(room.phase, 'judging', 'judging starts when time runs out');
+  assert.strictEqual(room.submissions.length, 2);
+  assert.strictEqual(players[1].hand.length, handBefore - pick, 'the late player played random cards');
+  assert.ok(changes >= 1, 'everyone is told');
+
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, 45000);
+  t.mock.timers.tick(45000);
+  assert.ok(['roundEnd', 'gameOver'].includes(room.phase));
+  assert.strictEqual(room.winner.timedOut, true);
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, null, 'no countdown between rounds');
+
+  // Off (the default): no countdown.
+  room.settings.playTime = 0;
+  room.newRound();
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, null);
+  assert.strictEqual(room.timers.turn, undefined);
+  room.destroy();
+});
+
+test('winner screen: "Next round" waits for the reveal, then the next round shows who won', () => {
+  const { Room } = require('../server/game');
+  const room = new Room('MINR', 'en', () => {});
+  room.minReveal = 4000;
+  const host = room.addPlayer('Host');
+  room.addPlayer('P2');
+  room.addPlayer('P3');
+  room.start(host.id);
+  const judge = room.czarId;
+  for (const p of room.players.values()) {
+    if (p.id !== judge) room.submit(p.id, p.hand.filter((c) => !c.blank).slice(0, room.black.pick).map((c) => c.id));
+  }
+  for (const s of room.submissions) room.reveal(judge, s.id);
+  const win = room.submissions[0];
+  room.pickWinner(judge, win.id);
+  assert.strictEqual(room.phase, 'roundEnd');
+  // A double tap on "Pick winner" lands on "Next round": refused while the winner is shown.
+  assert.throws(() => room.next(judge), /too_soon/);
+  assert.throws(() => room.next(room.hostId), /too_soon/);
+  assert.ok(room.viewFor(judge).nextIn > 3000);
+  assert.strictEqual(room.phase, 'roundEnd');
+  room.roundEndedAt -= 4000;
+  assert.strictEqual(room.viewFor(judge).nextIn, 0);
+  room.next(judge);
+  assert.strictEqual(room.phase, 'playing');
+  const view = room.viewFor(host.id);
+  assert.strictEqual(view.lastWinner.playerId, win.playerId);
+  assert.strictEqual(view.lastWinner.round, room.round - 1);
+  room.destroy();
+});
+
+test('dealing: cards from the last games come later in a new game', () => {
+  const stats = require('../server/stats');
+  const { Room } = require('../server/game');
+  stats.reset();
+  const room = new Room('FRSH', 'en', () => {});
+  const a = room.addPlayer('A');
+  room.addPlayer('B');
+  room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(a.id);
+  const first = new Set([...room.players.values()].flatMap((p) => p.hand.map((c) => c.text)));
+  assert.strictEqual(stats.gamesAgo('white', [...first][0]), 0);
+  assert.strictEqual(stats.gamesAgo('white', 'never dealt'), null);
+  stats.gameStarted();
+  assert.strictEqual(stats.gamesAgo('white', [...first][0]), 1);
+  // A new game (another room, so nothing is shared but the stats): few of the same answers are dealt.
+  let repeats = 0;
+  for (let i = 0; i < 5; i++) {
+    const r = new Room(`FR${i}`, 'en', () => {});
+    const h = r.addPlayer('A'); r.addPlayer('B'); r.addPlayer('C');
+    r.updateSettings(h.id, { ...r.settings, packs: ['en-base'], blanks: 0 });
+    r.start(h.id);
+    repeats += [...r.players.values()].flatMap((p) => p.hand).filter((c) => first.has(c.text)).length;
+    stats.reset(); stats.dealt([...first].map((text) => ({ text }))); stats.gameStarted();
+  }
+  assert.ok(repeats <= 5, `only ${repeats} of ${5 * first.size} answers repeated`);
+  stats.reset();
 });

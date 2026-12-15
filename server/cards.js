@@ -594,11 +594,31 @@ function importPack(data, { author, ownerId }) {
   return { pack: customSummary(pack, ownerId), added: cards.length, skipped };
 }
 
+// Blank cards written during a game end up in "Improvisation", one pack per language, once their round
+// is judged. It is a custom pack owned by the admin that everyone with Workshop access may tidy up
+// (editAll); it is made again with the next written card if it gets deleted. Repeats are skipped.
+const IMPROV_NAME = 'Improvisation';
+const improvPackId = (lang) => `custom-improv-${lang}`;
+let onImprovised = () => {};
+function saveImprovised(lang, list) {
+  if (!LANGS.includes(lang) || !Array.isArray(list) || !list.length) return [];
+  const id = improvPackId(lang);
+  let p = findCustom(id);
+  if (!p) {
+    p = { id, name: IMPROV_NAME, lang, author: IMPROV_NAME, ownerId: ADMIN_OWNER, createdAt: Date.now(), editAll: true, cards: [] };
+    customPacks.push(p);
+  }
+  const { added } = addCards(id, list.map((c) => ({ type: 'white', text: String(c.text ?? ''), author: c.author })), ADMIN_OWNER);
+  if (added.length) onImprovised(id);
+  return added;
+}
+
 const packName = (id) => packs.get(id)?.name || findCustom(id)?.name || (id === 'community-fr' ? 'Cartes de la communauté' : 'Community Cards');
 
 module.exports = {
   LANGS, MAX_TEXT, ADMIN_OWNER, resetBuiltin, makeInvite, joinInvite, stopSharing, editCommunityCard, deleteCommunityCards, addPackCards, listPacks, getPackCards, communityPackId, addCommunityCard, listCommunity, deleteCommunityCard, toggleLike,
   cleanCardText, packName, flush, createPack, updatePack, deletePack, addPackCard, removePackCard, removePackCards, editPackCard,
-  transferCards, getPack, exportPack, importPack,
+  transferCards, getPack, exportPack, importPack, saveImprovised, improvPackId,
+  setOnImprovised: (fn) => { onImprovised = fn; },
   hasPack: (id) => packs.has(id) || /^community-(en|fr)$/.test(id) || !!findCustom(id),
 };
