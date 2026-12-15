@@ -73,6 +73,13 @@ function derive(d) {
   const players = new Map(); // name -> { wins, played, best: Map(comboKey -> wins) }
   const czars = new Map(); // czar -> Map(winner -> n)
   const comboPeople = new Map(); // comboKey -> Map(name -> { n, wins, last })
+  const cardPeople = new Map(); // "type:text" -> Map(name -> { n, wins }): who played an answer, who won with a prompt
+  const bump = (k, name, won) => {
+    if (!cardPeople.has(k)) cardPeople.set(k, new Map());
+    const e = cardPeople.get(k).get(name) || { n: 0, wins: 0 };
+    e.n += 1; if (won) e.wins += 1;
+    cardPeople.get(k).set(name, e);
+  };
   const days = new Map();
   for (const r of d.rounds) {
     days.set(dayKey(r.at), (days.get(dayKey(r.at)) || 0) + 1);
@@ -88,6 +95,8 @@ function derive(d) {
       p.played += 1;
       if (s.won) p.wins += 1;
       players.set(name, p);
+      for (const w of new Set(s.w.map(norm))) bump(`white:${w}`, name, s.won);
+      if (s.won) bump(`black:${norm(r.b)}`, name, true);
       const ck = comboKey(r.b, s.w);
       if (!comboPeople.has(ck)) comboPeople.set(ck, new Map());
       const cp = comboPeople.get(ck);
@@ -103,6 +112,7 @@ function derive(d) {
   const blacks = cards.filter((c) => c.type === 'black');
   const roundsJudged = d.pack.id === 'all' ? d.totalRounds || 0 : blacks.reduce((n, c) => n + c.rounds, 0);
   return {
+    cardPeople,
     players: [...players.values()].sort((a, b) => b.wins - a.wins || a.played - b.played),
     czars, days, combos, winners, cards, whites, blacks, roundsJudged,
   };
@@ -121,6 +131,16 @@ function nextPick() {
   ui.pick = c;
 }
 const peopleOf = (c, wonOnly) => (c.people ? [...c.people.entries()].filter(([, e]) => !wonOnly || e.wins).sort((a, b) => b[1].wins - a[1].wins || b[1].n - a[1].n).map(([n]) => n) : []);
+
+// Who played a card (answers) or won with it (prompts), the most first: the personal touch shown
+// under cards wherever they appear. Empty for cards only played before names were recorded.
+function namesOf(type, text) {
+  const m = view?.cardPeople.get(`${type}:${norm(text)}`);
+  return m ? [...m.entries()].sort((a, b) => b[1].wins - a[1].wins || b[1].n - a[1].n).map(([n]) => n) : [];
+}
+const namesText = (list, max = 3) => (list.length > max ? `${list.slice(0, max).join(', ')} +${list.length - max}` : list.join(', '));
+// Small avatars + names, each one clickable to see only that player.
+const byline = (list, max = 3) => (list.length ? `<span class="hall-by">${list.slice(0, max).map((n) => `${avatar(n)}<span class="hall-name" data-who="${esc(n)}">${esc(n)}</span>`).join('')}${list.length > max ? `<em>+${list.length - max}</em>` : ''}</span>` : '');
 
 // ---------- rendering ----------
 let tipEl;
@@ -245,26 +265,28 @@ function highlightsHTML() {
   const out = [];
   const quoteW = (text) => `<div class="quote white">${esc(text)}</div>`;
   const quoteC = (c) => `<div class="quote">${filled(c.black, c.whites)}</div>`;
+  const byCard = (c) => byline(namesOf(c.type, c.text));
+  const byCombo = (c) => byline(peopleOf(c, c.wins > 0));
   const add = (ico, title, sub, body, attrs = '', who = '') => out.push(`<article ${attrs}><header><i>${ico}</i><div><b>${esc(title)}</b><small>${esc(sub)}</small></div></header>${body}${who ? `<div class="who">${who}</div>` : ''}</article>`);
   const cardAttr = (c) => `data-card="${esc(c.type)}" data-text="${esc(c.text)}"`;
 
   const killer = [...v.whites].sort((a, b) => b.wins - a.wins || a.played - b.played)[0];
-  if (killer?.wins) add('👑', t('hallHlKiller'), t('hallHlKillerSub', killer.wins), quoteW(killer.text), cardAttr(killer));
+  if (killer?.wins) add('👑', t('hallHlKiller'), t('hallHlKillerSub', killer.wins), quoteW(killer.text), cardAttr(killer), byCard(killer));
   const sharp = v.whites.filter((c) => c.played >= 2 && c.wins > 0 && c !== killer).sort((a, b) => b.wins / b.played - a.wins / a.played || b.played - a.played)[0];
-  if (sharp) add('🎯', t('hallHlSharp'), t('hallHlSharpSub', sharp.wins, sharp.played), quoteW(sharp.text), cardAttr(sharp));
+  if (sharp) add('🎯', t('hallHlSharp'), t('hallHlSharpSub', sharp.wins, sharp.played), quoteW(sharp.text), cardAttr(sharp), byCard(sharp));
   const prompt = [...v.blacks].sort((a, b) => b.rounds - a.rounds)[0];
-  if (prompt?.rounds > 1) add('🔥', t('hallHlPrompt'), t('hallHlPromptSub', prompt.rounds), `<div class="quote">${blackHTML(prompt.text)}</div>`, cardAttr(prompt));
+  if (prompt?.rounds > 1) add('🔥', t('hallHlPrompt'), t('hallHlPromptSub', prompt.rounds), `<div class="quote">${blackHTML(prompt.text)}</div>`, cardAttr(prompt), byCard(prompt));
   const loser = v.whites.filter((c) => !c.wins && c.played >= 2).sort((a, b) => b.played - a.played)[0];
-  if (loser) add('💀', t('hallHlLoser'), t('hallHlLoserSub', loser.played), quoteW(loser.text), cardAttr(loser));
+  if (loser) add('💀', t('hallHlLoser'), t('hallHlLoserSub', loser.played), quoteW(loser.text), cardAttr(loser), byCard(loser));
   const top = v.players.find((p) => !p.rando && p.wins);
   if (top) {
     const best = v.winners.find((c) => c.people?.get(top.name)?.wins);
-    add('🏅', t('hallHlPlayer'), t('hallHlPlayerSub', top.wins, top.played), best ? quoteC(best) : '', `data-who-card="${esc(top.name)}"`, `${avatar(top.name)} <span class="hall-name" data-who="${esc(top.name)}">${esc(top.name)}</span>`);
+    add('🏅', t('hallHlPlayer'), t('hallHlPlayerSub', top.wins, top.played), best ? quoteC(best) : '', `data-who-card="${esc(top.name)}"`, byline([top.name]));
   }
   const written = v.winners.filter((c) => c.written).sort((a, b) => b.last - a.last)[0];
-  if (written) add('✍️', t('hallHlWritten'), t('hallHlWrittenSub'), quoteC(written), '', peopleOf(written, true).map(esc).join(', '));
+  if (written) add('✍️', t('hallHlWritten'), t('hallHlWrittenSub'), quoteC(written), '', byCombo(written));
   const classic = [...v.combos].sort((a, b) => b.n - a.n)[0];
-  if (classic?.n > 1) add('🔁', t('hallHlClassic'), t('hallHlClassicSub', classic.n), quoteC(classic));
+  if (classic?.n > 1) add('🔁', t('hallHlClassic'), t('hallHlClassicSub', classic.n), quoteC(classic), '', byCombo(classic));
   const randoWins = v.combos.reduce((n, c) => n + (c.rando && c.wins ? Math.min(c.rando, c.wins) : 0), 0);
   const rando = v.players.find((p) => p.rando);
   const randoCount = Math.max(randoWins, rando?.wins || 0);
@@ -277,7 +299,7 @@ function highlightsHTML() {
   if (latest) {
     const s = latest.subs.find((x) => x.won);
     const name = s.rando ? RANDO : s.name;
-    add('⏱️', t('hallHlLatest'), `${fmtDate(latest.at)} · ${fmtTime(latest.at)}`, `<div class="quote">${filled(latest.b, s.w)}</div>`, '', `${avatar(name)} <span class="hall-name" data-who="${esc(name)}">${esc(name)}</span>`);
+    add('⏱️', t('hallHlLatest'), `${fmtDate(latest.at)} · ${fmtTime(latest.at)}`, `<div class="quote">${filled(latest.b, s.w)}</div>`, '', byline([name]));
   }
   if (!out.length) return '';
   return `<section><h2>${esc(t('hallHighlights'))}</h2><div class="hall-hl">${out.join('')}</div></section>`;
@@ -315,7 +337,7 @@ function chartsHTML() {
   const maxA = Math.max(1, ...topA.map((c) => c.wins));
   const c3 = `<div class="hall-chart"><h3>${esc(t('hallChTopAnswers'))}</h3>
     ${topA.length ? bars(topA.map((c) => ({
-    label: esc(c.text), value: c.wins, val: `${c.wins}`, tip: `${c.text} · ${t('hallTipCard', c.wins, c.played)}`,
+    label: esc(c.text), value: c.wins, val: `${c.wins}`, tip: `${c.text} · ${t('hallTipCard', c.wins, c.played)}${namesOf('white', c.text).length ? ` · ${namesText(namesOf('white', c.text))}` : ''}`,
     attrs: `data-card="white" data-text="${esc(c.text)}" style="cursor:pointer"`,
   })), maxA) : `<p class="empty">${esc(t('hallEmpty'))}</p>`}</div>`;
 
@@ -324,7 +346,7 @@ function chartsHTML() {
   const maxP = Math.max(1, ...most.map((c) => c.played));
   const c4 = `<div class="hall-chart"><h3>${esc(t('hallChWinRate'))}</h3>
     ${most.length ? bars(most.map((c) => ({
-    label: esc(c.text), base: c.played, value: c.wins, val: `${c.wins} <small>/ ${c.played}</small>`, tip: `${c.text} · ${t('hallTipCard', c.wins, c.played)} (${pct(c.wins, c.played)}%)`,
+    label: esc(c.text), base: c.played, value: c.wins, val: `${c.wins} <small>/ ${c.played}</small>`, tip: `${c.text} · ${t('hallTipCard', c.wins, c.played)} (${pct(c.wins, c.played)}%)${namesOf('white', c.text).length ? ` · ${namesText(namesOf('white', c.text))}` : ''}`,
     attrs: `data-card="white" data-text="${esc(c.text)}" style="cursor:pointer"`,
   })), maxP) : `<p class="empty">${esc(t('hallEmpty'))}</p>`}</div>`;
 
@@ -360,7 +382,7 @@ function winnersHTML() {
       <div data-combo="${i}">${cardHTML({ type: 'black', text: c.black, answers: c.whites, pick: c.whites.length })}</div>
       <div class="cap"><span class="wins">🏆 ${c.wins}</span><span>${esc(t('hallPlaysN', c.n))}</span>
         ${c.written ? `<span class="tag">${esc(t('hallWrittenTag'))}</span>` : ''}
-        ${names.slice(0, 3).map((n) => `<span class="hall-name" data-who="${esc(n)}">${esc(n)}</span>`).join(' · ')}</div>
+        ${byline(names, 3)}</div>
     </div>`;
   }).join('')}</div>${more(list.length)}`;
 }
@@ -424,13 +446,14 @@ function cardsHTML() {
       <select class="select" id="sort" aria-label="${esc(t('hallSort'))}">${opt('played', t('hallSortPlayed'))}${opt('wins', t('hallSortWins'))}${opt('rate', t('hallSortRate'))}${opt('az', t('hallSortAz'))}${opt('unplayed', t('hallSortUnplayed'))}</select>
     </div>
     ${list.length ? `<table class="hall-table">
-      <thead><tr><th>${esc(t('hallColCard'))}</th><th class="num hide-sm">${esc(t('hallShown'))}</th><th class="num">${esc(t('hallColPlayed'))}</th><th class="num">${esc(t('hallColWins'))}</th><th class="num hide-sm">${esc(t('hallColRate'))}</th></tr></thead>
+      <thead><tr><th>${esc(t('hallColCard'))}</th><th class="hide-sm">${esc(t('hallColWho'))}</th><th class="num hide-sm">${esc(t('hallShown'))}</th><th class="num">${esc(t('hallColPlayed'))}</th><th class="num">${esc(t('hallColWins'))}</th><th class="num hide-sm">${esc(t('hallColRate'))}</th></tr></thead>
       <tbody>${list.slice(0, ui.shown * 2).map((c) => {
     const u = uses(c);
     const r = pct(c.wins, u);
     const z = (n) => (n ? n : '<span class="zero">0</span>');
     return `<tr data-card="${c.type}" data-text="${esc(c.text)}">
           <td><div class="ct"><span class="dot ${c.type}"></span><span>${c.type === 'black' ? blackHTML(c.text) : esc(c.text)}</span></div></td>
+          <td class="hide-sm">${byline(namesOf(c.type, c.text), 2)}</td>
           <td class="num hide-sm">${c.type === 'black' ? z(c.shown) : '–'}</td>
           <td class="num">${z(u)}</td>
           <td class="num">${z(c.wins)}</td>
@@ -475,7 +498,7 @@ async function openCard(type, text) {
     ${people.size ? `<h4>${esc(t('hallWhoPlayed'))}</h4><div class="people">${[...people.entries()].sort((a, b) => b[1].wins - a[1].wins || b[1].n - a[1].n)
     .map(([n, e]) => `<span>${avatar(n)}${esc(n)} · ${e.n}${e.wins ? ` · 🏆${e.wins}` : ''}</span>`).join('')}</div>` : ''}
     <h4>${esc(t('hallPlayedWith'))}</h4>
-    ${combos.length ? combos.map((c) => `<div class="combo"><span class="txt">${filled(c.black, c.whites)}</span><b class="${c.wins ? 'won' : ''}">${c.wins ? `🏆 ${c.wins} / ` : ''}${c.n}×</b></div>`).join('') : `<p class="muted">${esc(t('hallNeverPlayed'))}</p>`}
+    ${combos.length ? combos.map((c) => `<div class="combo"><span class="txt">${filled(c.black, c.whites)}${byline((c.people || []).map((x) => x.name), 4)}</span><b class="${c.wins ? 'won' : ''}">${c.wins ? `🏆 ${c.wins} / ` : ''}${c.n}×</b></div>`).join('') : `<p class="muted">${esc(t('hallNeverPlayed'))}</p>`}
     <div class="sheet-actions"><button class="btn small" data-close>${esc(t('hallClose'))}</button></div>
   </div>`;
   sheet(html, (el, close) => { $('[data-close]', el).onclick = () => close(); });

@@ -4,7 +4,7 @@
 // card, and the built-in packs too (those changes are saved apart from the pack files, see server/cards.js);
 // anyone else with the Workshop code can change the packs made on this device.
 import { t, tErr, getLang } from './i18n.js';
-import { $, esc, h, ICONS, cardHTML, toast, sheet, confirmSheet, nameHue } from './ui.js';
+import { $, esc, h, ICONS, cardHTML, toast, sheet, confirmSheet, nameHue, avatar } from './ui.js';
 
 const WS_CODE = 'cae.workshopCode';
 const device = (() => {
@@ -323,7 +323,7 @@ function usageHTML(c) {
   const last = d.last ? `<p class="hint">${esc(t('mgrULast', ago(d.last)))}</p>` : '';
   if (!d.combos.length) return `${head}${grid}${last}<p class="hint">${esc(t('mgrUsageNone'))}</p>`;
   const rows = d.combos.map((x) => `<div class="mg-combo ${x.wins ? 'won' : ''}" title="${esc(t('mgrUFirstLast', ago(x.first), ago(x.last)))}">
-      <div class="mg-combo-t">${comboHTML(x, c)}${x.written ? ` <span class="mg-ctag">✎ ${esc(t('mgrUWritten'))}</span>` : ''}${x.rando ? ' <span class="mg-ctag">🤖 Rando</span>' : ''}</div>
+      <div class="mg-combo-t">${comboHTML(x, c)}${x.written ? ` <span class="mg-ctag">✎ ${esc(t('mgrUWritten'))}</span>` : ''}${x.rando ? ' <span class="mg-ctag">🤖 Rando</span>' : ''}${x.people?.length ? `<div class="mg-cwho">${x.people.slice(0, 4).map((p) => `${avatar(p.name)}<span>${esc(p.name)}${p.wins ? ' 🏆' : ''}</span>`).join('')}${x.people.length > 4 ? `<span>+${x.people.length - 4}</span>` : ''}</div>` : ''}</div>
       <div class="mg-combo-n"><b>×${x.n}</b>${x.wins ? `<span>🏆 ${x.wins}</span>` : ''}</div></div>`).join('');
   return `${head}${grid}${last}<span class="lbl" style="margin-top:6px">${esc(t(c.type === 'black' ? 'mgrUsedWithB' : 'mgrUsedWithW', d.total))}</span>
     <div class="mg-combos">${rows}</div>${d.total > d.combos.length ? `<p class="hint">${esc(t('mgrUMore', d.total - d.combos.length))}</p>` : ''}`;

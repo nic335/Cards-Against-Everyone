@@ -138,7 +138,11 @@ app.get('/api/card-stats', (req, res) => {
   const type = req.query.type === 'black' ? 'black' : 'white';
   const text = String(req.query.text || '').slice(0, 400);
   if (!text.trim()) return res.status(400).json({ error: 'invalid' });
-  res.json(stats.usage(type, text, Math.min(500, Number(req.query.limit) || 200)));
+  const u = stats.usage(type, text, Math.min(500, Number(req.query.limit) || 200));
+  // Who played each combination, from the round history (empty for rounds before it was recorded).
+  const names = history.namesFor(u.combos);
+  for (const c of u.combos) c.people = names(c);
+  res.json(u);
 });
 app.get('/api/card-stats/summary', (req, res) => res.json(stats.summary()));
 // Hall of Fame (/hall.html): every pack with how much it was played, and one pack's cards, the

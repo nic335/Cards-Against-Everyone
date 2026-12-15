@@ -90,7 +90,27 @@ function rename(type, oldText, newText) {
   if (changed) save();
 }
 
+// Who played each combination (prompt + answers), for the card manager: comboKey -> [{ name, n, wins }],
+// the most wins first. The key is the prompt and answers, lowercased, joined by ␟ (as in stats.js).
+function namesFor(combos) {
+  const want = new Set(combos.map((c) => [keyOf('black', c.black), ...c.whites.map((w) => keyOf('white', w))].join('␟')));
+  const out = new Map();
+  for (const r of data.rounds) {
+    for (const s of r.subs) {
+      const k = [keyOf('black', r.b), ...s.w.map((w) => keyOf('white', w))].join('␟');
+      if (!want.has(k)) continue;
+      const name = s.rando ? 'Rando Cardrissian' : s.name;
+      if (!out.has(k)) out.set(k, new Map());
+      const e = out.get(k).get(name) || { name, n: 0, wins: 0 };
+      e.n += 1; if (s.won) e.wins += 1;
+      out.get(k).set(name, e);
+    }
+  }
+  return (c) => [...(out.get([keyOf('black', c.black), ...c.whites.map((w) => keyOf('white', w))].join('␟'))?.values() || [])]
+    .sort((a, b) => b.wins - a.wins || b.n - a.n);
+}
+
 const since = () => data.since;
 function reset() { data = fresh(); }
 
-module.exports = { init, flush, record, roundsFor, rename, since, reset, keyOf };
+module.exports = { init, flush, record, roundsFor, namesFor, rename, since, reset, keyOf };
