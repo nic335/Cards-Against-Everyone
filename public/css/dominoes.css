@@ -86,6 +86,7 @@
   border-radius: 18px; user-select: none; -webkit-user-select: none;
 }
 .d-view.dragging { cursor: grabbing; }
+.d-view * { touch-action: none; -webkit-user-drag: none; -webkit-touch-callout: none; }
 .d-view.empty { cursor: default; display: grid; place-items: center; }
 .d-view.empty .d-world { position: static; transform: none !important; }
 .d-view.empty .d-zoom, .d-view.empty .d-zoom-hint { display: none; }

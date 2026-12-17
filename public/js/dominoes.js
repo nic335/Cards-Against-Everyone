@@ -346,6 +346,10 @@ export function Table(api) {
     const stopFling = () => { cancelAnimationFrame(fling); fling = 0; };
     // iOS Safari: keep its own page zoom out of the board.
     for (const g of ['gesturestart', 'gesturechange']) v.addEventListener(g, (e) => e.preventDefault());
+    // iOS Safari: touch-action alone doesn't stop the page from taking over a drag (it scrolls the
+    // page a few pixels in, then cancels our pointers and the board stops). Blocking touchmove does.
+    // (Not touchstart: that would also swallow taps on the open ends.)
+    v.addEventListener('touchmove', (e) => { if (cam.W) e.preventDefault(); }, { passive: false });
     const mid = () => {
       const p = [...pts.values()];
       if (p.length === 1) return { x: p[0].x, y: p[0].y, d: 0 };
@@ -393,6 +397,7 @@ export function Table(api) {
       if (pts.size) { vel = { x: 0, y: 0, t: performance.now() }; return; }
       v.classList.remove('dragging');
       ui.dragging = false;
+      if (ui.lineLater) { ui.lineLater = false; updateLine(); }
       if (e.type !== 'pointerup') return;
       // Double tap: zoom in there, or back to the whole line when already close.
       if (moved < 6 && !wasPinch && !e.target.closest('.d-end')) {
@@ -428,6 +433,8 @@ export function Table(api) {
       fling = requestAnimationFrame(step);
     };
     v.addEventListener('pointerup', up);
+    // A finger lifted outside the board (before it was captured) still ends the drag.
+    for (const t of ['pointerup', 'pointercancel']) addEventListener(t, (e) => { if (el.isConnected) up(e); });
     v.addEventListener('pointercancel', up);
     v.addEventListener('lostpointercapture', up);
     // A drag that ended on an open end isn't a tap on it.
@@ -566,6 +573,8 @@ export function Table(api) {
 
   // The line: rebuilt only when it changes; the open-end targets just toggle.
   function updateLine() {
+    // Never rebuild the board under a finger: the touched tile would vanish and iOS cancels the drag.
+    if (ui.dragging) { ui.lineLater = true; return; }
     const s = state();
     const box = world();
     const v = view();
