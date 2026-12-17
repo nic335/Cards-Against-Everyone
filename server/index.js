@@ -42,9 +42,9 @@ app.use('/api', (req, res, next) => {
 // where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
 // has to download the new code instead of quietly running the old one.
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president'];
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president', 'dominoes'];
 function buildVersion() {
-  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css'];
+  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css', 'css/dominoes.css'];
   const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
   return crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10);
 }
@@ -57,6 +57,7 @@ function appPage(req, res) {
   const html = fs.readFileSync(path.join(PUBLIC, 'index.html'), 'utf8')
     .replace('/css/style.css', `/css/style.css?v=${v}`)
     .replace('/css/president.css', `/css/president.css?v=${v}`)
+    .replace('/css/dominoes.css', `/css/dominoes.css?v=${v}`)
     .replace('</title>', CAST_APP_ID ? `</title>\n  <meta name="cast-app-id" content="${CAST_APP_ID}">` : '</title>')
     .replace('<script type="module" src="/js/app.js">', `<script type="importmap">${importMap}</script>\n  <script type="module" src="/js/app.js?v=${v}">`);
   res.set('Cache-Control', 'no-cache').type('html').send(html);
@@ -671,6 +672,12 @@ io.on('connection', (socket) => {
   handle('pres:give', ({ cards }) => { const { room, pid } = current('president'); room.give(pid, cards); });
   handle('pres:addBot', () => { const { room, pid } = current('president'); room.addBot(pid); });
   handle('pres:removeBot', ({ playerId }) => { const { room, pid } = current('president'); room.removeBot(pid, playerId); });
+  // ---------- Dominoes (server/games/dominoes.js) ----------
+  handle('dom:play', ({ tile, side } = {}) => { const { room, pid } = current('dominoes'); room.play(pid, tile, side); });
+  handle('dom:draw', () => { const { room, pid } = current('dominoes'); room.draw(pid); });
+  handle('dom:pass', () => { const { room, pid } = current('dominoes'); room.pass(pid); });
+  handle('dom:addBot', () => { const { room, pid } = current('dominoes'); room.addBot(pid); });
+  handle('dom:removeBot', ({ playerId } = {}) => { const { room, pid } = current('dominoes'); room.removeBot(pid, playerId); });
   handle('game:redraw', () => { const { room, pid } = current('cah'); room.redraw(pid); });
   handle('game:dump', ({ on } = {}) => { const { room, pid } = current('cah'); return { done: room.voteDump(pid, on !== false) }; });
   handle('game:force', () => { const { room, pid } = current('cah'); room.forceJudging(pid); });

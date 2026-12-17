@@ -5,6 +5,7 @@
 const { Room } = require('../game');
 const { driveBots } = require('../bots');
 const { PresidentRoom } = require('./president');
+const { DominoesRoom } = require('./dominoes');
 
 const GAMES = {
   cah: {
@@ -26,6 +27,12 @@ const GAMES = {
     maxSeats: 8,
     drive: (room, onChange) => room.driveBots(onChange),
     adopt: (room, old) => (old.id === 'rando' ? null : room.adoptPlayer(old)),
+  },
+  dominoes: {
+    Room: DominoesRoom,
+    maxSeats: 4,
+    drive: (room, onChange) => room.driveBots(onChange),
+    adopt: (room, old) => (old.id === 'rando' || (old.isBot && room.players.size >= 4) ? null : room.adoptPlayer(old)), // 4 seats: extra bots stay behind
   },
 };
 const GAME_IDS = Object.keys(GAMES);
