@@ -8,6 +8,7 @@ const { PresidentRoom } = require('./president');
 const { DominoesRoom } = require('./dominoes');
 const { LastCardRoom } = require('./lastcard');
 const { GoFishRoom } = require('./gofish');
+const { HeartsRoom } = require('./hearts');
 
 const GAMES = {
   cah: {
@@ -47,6 +48,21 @@ const GAMES = {
     maxSeats: 6,
     drive: (room, onChange) => room.driveBots(onChange),
     // Bots come along only while every person still has a seat (Go Fish seats 6).
+    adopt(room, old, from) {
+      if (old.id === 'rando') return null;
+      if (old.isBot && !old.sim) {
+        const people = [...from.players.values()].filter((p) => !p.isBot || p.sim).length;
+        const bots = [...room.players.values()].filter((p) => p.isBot && !p.sim).length;
+        if (people + bots >= 6) return null;
+      }
+      return room.adoptPlayer(old);
+    },
+  },
+  hearts: {
+    Room: HeartsRoom,
+    maxSeats: 6,
+    drive: (room, onChange) => room.driveBots(onChange),
+    // Bots come along only while every person still has a seat (Hearts seats 6).
     adopt(room, old, from) {
       if (old.id === 'rando') return null;
       if (old.isBot && !old.sim) {
