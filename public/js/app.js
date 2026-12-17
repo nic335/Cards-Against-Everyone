@@ -4,6 +4,7 @@ import * as fx from './fx.js';
 import * as pres from './president.js';
 import * as fish from './gofish.js';
 import * as cheat from './cheat.js';
+import * as hearts from './hearts.js';
 import * as lastcard from './lastcard.js';
 import * as dom from './dominoes.js';
 import * as audio from './audio.js';
@@ -70,12 +71,13 @@ const GAMES = [
   { id: 'president', icon: '👑' },
   { id: 'gofish', icon: '🐟' },
   { id: 'cheat', icon: '🤥' },
+  { id: 'hearts', icon: '♥️' },
   { id: 'lastcard', icon: '🌈' },
   { id: 'dominoes', icon: '<i class="d-ico"></i>' },
 ];
 const gameOf = (s) => s?.game || 'cah';
 // The card table games (everything but Cards Against Humanity): each one's screen module.
-const TABLE_GAMES = { president: pres, lastcard, dominoes: dom, gofish: fish, cheat };
+const TABLE_GAMES = { president: pres, lastcard, dominoes: dom, gofish: fish, cheat, hearts };
 const tableGame = (s) => TABLE_GAMES[gameOf(s)] || null;
 const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
 // The title for a game: the site's own name for Cards Against Humanity, the game's name for the others
@@ -358,6 +360,7 @@ const screens = {
   'pgame-dominoes': () => dom.Table(presApi), 'lobby-dominoes': Lobby,
   'pgame-gofish': () => fish.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-gofish': Lobby,
   'pgame-cheat': () => cheat.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-cheat': Lobby,
+  'pgame-hearts': () => hearts.Table(presApi), 'lobby-hearts': Lobby,
 };
 
 function render() {
@@ -1487,10 +1490,11 @@ function GameOver() {
   const el = h(`<div class="screen"></div>`);
   function update() {
     if (!state) return;
-    const sorted = [...state.players].sort((a, b) => b.score - a.score);
+    const tg = tableGame(state);
+    const sorted = tg?.sortPlayers ? tg.sortPlayers(state) : [...state.players].sort((a, b) => b.score - a.score);
     const winner = state.players.find((p) => p.id === state.gameWinnerId);
     const isHost = state.hostId === state.me?.id;
-    const tg = tableGame(state);
+    const isFish = !!tg?.overHTML; // games with their own results panel (Go Fish, Hearts)
     const title = (tg?.overTitle && tg.overTitle(state)) || (!winner ? t('gameAborted') : winner.isBot && gameOf(state) === 'cah' ? t('randoWon') : t('champion', winner.name));
     const podium = podiumHTML(sorted);
     const history = state.history || [];
@@ -1501,7 +1505,7 @@ function GameOver() {
       <div class="topbar"><button class="icon-btn" id="leave">${ICONS.leave}</button><h2>${esc(t('gameOver'))}</h2>${soundButton()}</div>
       <div class="podium">${podium}</div>
       <p class="champion">${esc(title)}</p>
-      ${tg?.overHTML ? tg.overHTML(state) : ''}
+      ${isFish ? tg.overHTML(state) : ''}
       ${history.length ? `<div class="panel" style="margin-top:18px"><h3>${esc(t('bestMoments'))}</h3><div class="history">
         ${history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}
       </div><a class="btn small ghost block" href="/hall.html" target="_blank" rel="noopener" style="margin-top:6px;text-decoration:none">🏆 ${esc(t('hallGameOverLink'))} ↗</a></div>` : ''}
