@@ -317,7 +317,7 @@ class CheatRoom extends BaseRoom {
     this.gameWinnerId = winnerId && this.players.has(winnerId) ? winnerId : null;
     this.winners = this.gameWinnerId ? [this.gameWinnerId] : [];
     // Player stats (when the stats hook is there): fewest cards left is best.
-    this.recordGame?.({ score: (p) => -p.hand.length, low: false, winners: this.winners });
+    this.recordGame?.({ score: (p) => p.hand.length, low: true, winners: this.winners, extra: { lies: Object.fromEntries(players.map((p) => [p.name, p.lies])) } });
     this.results = [...players].sort((a, b) => (b.id === this.gameWinnerId) - (a.id === this.gameWinnerId) || a.hand.length - b.hand.length)
       .map((p) => ({ playerId: p.id, name: p.name, cards: p.hand.length, lies: p.lies, caught: p.caught, calls: p.calls, goodCalls: p.goodCalls }));
     this.moveNo += 1;

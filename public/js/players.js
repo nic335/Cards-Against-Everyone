@@ -7,7 +7,10 @@
 //    goes down. Level L needs 50 × L × (L − 1) XP, with a title every few levels.
 //  - Badges: milestones (first win, streaks, write-ins, night owl, underdog…), each with the date earned.
 // Players are matched by name (case and spaces ignored); the spelling used most is shown.
-// ?p=<name> opens a profile, ?tab=<board|race|timeline> picks the tab; both can be shared.
+// Other games (President, Last Card, Dominoes...) come from GET /api/players `games` (server/results.js):
+// each finished game gives XP (table, +game for a win), counts toward games played/won and veteran,
+// and has its own numbers per game (played, wins, places, scores, streaks). The rating stays CAH only.
+// ?p=<name> opens a profile, ?tab=<board|race|timeline> picks the tab, ?game=<all|cah|kind> the board's game.
 import { t, getLang, setLang } from './i18n.js';
 import { $, esc, h, ICONS, avatar, cardHTML, blackHTML, sheet } from './ui.js';
 
@@ -16,7 +19,7 @@ const START = 1000;
 const K = 32;
 const MIN_RANKED = 5; // rounds played before a player gets a rank
 const GAME_GAP = 3 * 3600e3; // older rounds without a game number: a new game after this long, or when the round number restarts
-const XP = { play: 10, win: 40, write: 15, writeWin: 25, judge: 5, game: 100 };
+const XP = { play: 10, win: 40, write: 15, writeWin: 25, judge: 5, game: 100, table: 30 }; // table = a finished game of anything but CAH
 const TITLES = [[1, 'plT1'], [3, 'plT2'], [5, 'plT3'], [8, 'plT4'], [12, 'plT5'], [16, 'plT6'], [20, 'plT7'], [25, 'plT8']];
 const COLORS = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23']; // rating race, in this order
 const BADGES = [
@@ -30,6 +33,7 @@ const params = new URLSearchParams(location.search);
 const ui = {
   p: params.get('p') || null,
   tab: ['board', 'race', 'timeline'].includes(params.get('tab')) ? params.get('tab') : 'board',
+  game: params.get('game') || 'all',
   sort: 'rating',
   q: '',
   shown: 30,
@@ -53,9 +57,20 @@ const xpFor = (level) => 50 * level * (level - 1);
 const levelOf = (xp) => { let l = 1; while (xpFor(l + 1) <= xp) l += 1; return l; };
 const titleOf = (level) => t(TITLES.filter(([l]) => l <= level).at(-1)[1]);
 const daysAgo = (ms) => Math.floor((Date.now() - ms) / 86400e3);
+// A finished game's kind: its game id, or dominoes:<variant> for a dominoes way to play other than classic.
+const kindOf = (g) => (g.game === 'dominoes' && g.variant && g.variant !== 'classic' ? `dominoes:${g.variant}` : g.game);
+const GAME_ICONS = { cah: '🃏', president: '👑', gofish: '🐟', lastcard: '🌈', dominoes: '🁫', hearts: '♥️', cheat: '🤥' };
+const kindIcon = (k) => GAME_ICONS[k.split(':')[0]] || '🎲';
+function kindName(k) {
+  const [id, v] = k.split(':');
+  const name = id === 'cah' ? t('appName') : t(`game_${id}`);
+  return v ? `${name} · ${t(`d_variant_${v}`)}` : name;
+}
+const allGames = (p) => p.games.size + p.tableGames;
+const allWins = (p) => p.gameWins + p.tableWins;
 
 // ---------- working out everything, round by round ----------
-function compute(rounds) {
+function compute(rounds, tableGames = []) {
   rounds = [...rounds].sort((a, b) => a.at - b.at);
   const players = new Map();
   const events = []; // the timeline: { at, kind, key, ... }
@@ -67,7 +82,7 @@ function compute(rounds) {
         key: k, name, rando: name === RANDO, first: 0, last: 0, rounds: 0, wins: 0, czar: 0, written: 0, writtenWins: 0,
         rating: START, peak: START, hist: [], xp: 0, level: 1, games: new Set(), gameWins: 0, days: new Map(),
         streak: 0, bestStreak: 0, streakGame: null, vs: new Map(), fans: new Map(), picks: new Map(), cards: new Map(),
-        winRounds: [], playRounds: [], badges: new Map(),
+        winRounds: [], playRounds: [], badges: new Map(), tables: new Map(), tableGames: 0, tableWins: 0,
       };
       players.set(k, p);
     }
@@ -226,7 +241,43 @@ function compute(rounds) {
     }
   });
 
-  const list = [...players.values()].filter((p) => p.rounds > 0);
+  // ---------- the other games (server/results.js), one finished game at a time ----------
+  const kinds = new Map(); // kind -> { kind, n, last, wins: Map(key -> n) }
+  for (const g of [...tableGames].sort((a, b) => a.at - b.at)) {
+    const kind = kindOf(g);
+    const kd = kinds.get(kind) || { kind, n: 0, last: 0, wins: new Map() };
+    kd.n += 1; kd.last = g.at;
+    kinds.set(kind, kd);
+    const field = g.players.length;
+    for (const row of g.players) {
+      if (row.bot) continue;
+      const p = get(row.name);
+      if (!p.first) events.push({ at: g.at, kind: 'join', key: p.key });
+      p.first = p.first ? Math.min(p.first, g.at) : g.at;
+      p.last = Math.max(p.last, g.at);
+      const st = p.tables.get(kind) || { kind, played: 0, wins: 0, places: 0, field: 0, best: 0, scores: 0, top: null, streak: 0, bestStreak: 0, last: 0, low: !!g.low };
+      st.played += 1; st.places += row.place; st.field += field; st.scores += row.score; st.last = g.at;
+      st.best = st.best ? Math.min(st.best, row.place) : row.place;
+      if (st.top == null || (g.low ? row.score < st.top : row.score > st.top)) st.top = row.score;
+      st.streak = row.won ? st.streak + 1 : 0;
+      st.bestStreak = Math.max(st.bestStreak, st.streak);
+      p.tables.set(kind, st);
+      p.tableGames += 1;
+      const dk = dayKey(g.at);
+      if (!p.days.has(dk)) p.days.set(dk, { n: 0, wins: 0 });
+      addXp(p, XP.table + (row.won ? XP.game : 0), g.at);
+      if (row.won) {
+        p.tableWins += 1;
+        kd.wins.set(p.key, (kd.wins.get(p.key) || 0) + 1);
+        badge(p, 'gameWin', g.at);
+        events.push({ at: g.at, kind: 'tgame', key: p.key, game: kind, field });
+      }
+      if (p.days.size >= 5) badge(p, 'regular', g.at);
+      if (p.games.size + p.tableGames >= 10) badge(p, 'veteran', g.at);
+    }
+  }
+
+  const list = [...players.values()].filter((p) => p.rounds > 0 || p.tableGames > 0);
   const ranked = list.filter((p) => !p.rando && p.rounds >= MIN_RANKED).sort((a, b) => b.rating - a.rating);
   ranked.forEach((p, i) => { p.rank = i + 1; });
   // Trend: rating change over the player's last 10 rounds.
@@ -235,13 +286,22 @@ function compute(rounds) {
     p.trend = p.hist.length > 1 ? p.rating - (p.hist.length > 10 ? back.r : START) : 0;
   }
   const days = new Set(rounds.map((r) => dayKey(r.at)));
-  return { rounds, players, list, ranked, events: events.sort((a, b) => b.at - a.at), games, days };
+  for (const g of tableGames) days.add(dayKey(g.at));
+  return { rounds, players, list, ranked, events: events.sort((a, b) => b.at - a.at), games, days, kinds, tableCount: tableGames.length };
 }
 
 // ---------- loading and navigation ----------
 async function load() {
   try { data = await (await fetch('/api/players')).json(); } catch { data = { rounds: [] }; }
-  world = compute(data.rounds || []);
+  world = compute(data.rounds || [], data.games || []);
+  render();
+}
+function pickGame(k) {
+  ui.game = k; ui.tab = 'board'; ui.shown = 30;
+  const u = new URL(location.href);
+  if (k === 'all') u.searchParams.delete('game'); else u.searchParams.set('game', k);
+  u.searchParams.delete('tab');
+  history.replaceState(null, '', u);
   render();
 }
 function go(p, tab) {
@@ -329,6 +389,8 @@ function bind(el, p) {
     if (n) { e.preventDefault(); go(n.dataset.p); return; }
     const r = e.target.closest('[data-round]');
     if (r) { openRound(Number(r.dataset.round)); return; }
+    const gb = e.target.closest('[data-game]');
+    if (gb) { pickGame(ui.game === gb.dataset.game ? 'all' : gb.dataset.game); return; }
     const tb = e.target.closest('[data-tab]');
     if (tb) { ui.tab = tb.dataset.tab; ui.shown = 30; go(null, ui.tab); }
   });
@@ -336,6 +398,7 @@ function bind(el, p) {
   q?.addEventListener('input', () => { ui.q = q.value; ui.shown = 30; $('#tab', el).innerHTML = tabHTML(); mountCharts(el, p); });
   el.addEventListener('change', (e) => {
     if (e.target.id === 'sort') { ui.sort = e.target.value; $('#tab', el).innerHTML = tabHTML(); }
+    if (e.target.id === 'gamesel') pickGame(e.target.value);
   });
   el.addEventListener('click', (e) => {
     if (e.target.closest('#more')) { ui.shown += 30; $('#tab', el).innerHTML = tabHTML(); mountCharts(el, p); }
@@ -346,14 +409,14 @@ function bind(el, p) {
 // ---------- home: leaderboard, rating race, timeline ----------
 function homeHTML() {
   const w = world;
-  if (!w.rounds.length) return `<p class="pl-empty">${esc(t('plNone'))}</p>`;
+  if (!w.rounds.length && !w.tableCount) return `<p class="pl-empty">${esc(t('plNone'))}</p>`;
   const humans = w.list.filter((p) => !p.rando);
   const podium = w.ranked.slice(0, 3);
   return `
     <section class="pl-tiles">
       <div class="pl-tile"><b>${humans.length}</b><span>${esc(t('plStatPlayers'))}</span></div>
       <div class="pl-tile"><b>${w.rounds.length}</b><span>${esc(t('plStatRounds'))}</span></div>
-      <div class="pl-tile"><b>${w.games.filter((g) => g.rounds >= 3).length}</b><span>${esc(t('plStatGames'))}</span></div>
+      <div class="pl-tile"><b>${w.games.filter((g) => g.rounds >= 3).length + w.tableCount}</b><span>${esc(t('plStatGames'))}</span></div>
       <div class="pl-tile"><b>${w.days.size}</b><span>${esc(t('plStatDays'))}</span></div>
     </section>
     ${podium.length ? `<section class="pl-podium">${podium.map((p, i) => `<article class="pod pod${i + 1}" data-p="${esc(p.name)}">
@@ -364,6 +427,7 @@ function homeHTML() {
       <span class="rt">${ratingTxt(p.rating)} <small>${esc(t('plRating'))}</small></span>
       ${badgeIcons(p, 6)}
     </article>`).join('')}</section>` : ''}
+    ${gamesHTML()}
     <section>
       <div class="pl-tabs">
         ${['board', 'race', 'timeline'].map((k) => `<button class="chip ${ui.tab === k ? 'on' : ''}" data-tab="${k}">${esc(t(`plTab_${k}`))}</button>`).join('')}
@@ -381,7 +445,48 @@ function tabHTML() {
   return boardHTML();
 }
 
+// Every game played, with its champion (most wins); a tap filters the leaderboard to it.
+function gamesHTML() {
+  const w = world;
+  const cahGames = w.games.filter((g) => g.rounds >= 3);
+  const champ = (wins) => { const top = [...wins.entries()].sort((a, b) => b[1] - a[1])[0]; return top ? `${esc(who(top[0])?.name || '?')} · ${top[1]}` : '–'; };
+  const cahWins = new Map(); for (const g of cahGames) for (const k of g.champs) if (k !== '~rando') cahWins.set(k, (cahWins.get(k) || 0) + 1);
+  const rows = [...(w.rounds.length ? [{ kind: 'cah', n: cahGames.length, last: w.rounds.at(-1).at, wins: cahWins }] : []), ...[...w.kinds.values()].sort((a, b) => b.n - a.n)];
+  if (rows.length < 2 && !w.tableCount) return '';
+  return `<section><h2>${esc(t('plGames'))}</h2><div class="pl-games">${rows.map((k) => `<button class="pl-game ${ui.game === k.kind ? 'on' : ''}" data-game="${esc(k.kind)}">
+    <i>${kindIcon(k.kind)}</i><b>${esc(kindName(k.kind))}</b>
+    <small>${esc(t('plGamesN', k.n))} · ${esc(fmtShort(k.last))}</small>
+    <small>👑 ${champ(k.wins)}</small></button>`).join('')}</div></section>`;
+}
+
+function gameFilterHTML() {
+  const opts = ['all', ...(world.rounds.length ? ['cah'] : []), ...world.kinds.keys()];
+  if (opts.length < 3) return '';
+  return `<select class="select" id="gamesel" aria-label="${esc(t('plGames'))}">${opts.map((k) => `<option value="${esc(k)}" ${ui.game === k ? 'selected' : ''}>${k === 'all' ? esc(t('plAllGames')) : `${kindIcon(k)} ${esc(kindName(k))}`}</option>`).join('')}</select>`;
+}
+
+// The leaderboard for one of the other games: played, wins, places, scores.
+function tableBoardHTML(kind) {
+  const match = (p) => !ui.q || norm(p.name).includes(norm(ui.q));
+  const list = world.list.filter((p) => p.tables.has(kind) && match(p)).map((p) => ({ p, s: p.tables.get(kind) }))
+    .sort((a, b) => b.s.wins - a.s.wins || pct(b.s.wins, b.s.played) - pct(a.s.wins, a.s.played) || a.s.places / a.s.played - b.s.places / b.s.played);
+  const bar = `<div class="pl-bar"><span class="muted">${esc(t('plPlayersN', list.length))}</span><span class="grow"></span>${gameFilterHTML()}</div>`;
+  if (!list.length) return `${bar}<p class="pl-empty">${esc(t('plNoMatch'))}</p>`;
+  return `${bar}<table class="pl-table">
+    <thead><tr><th class="num">#</th><th>${esc(t('plColPlayer'))}</th><th class="num">👑</th><th class="num">${esc(t('plColPlayed'))}</th><th class="num">${esc(t('plColRate'))}</th>
+      <th class="num">${esc(t('plColPlace'))}</th><th class="num hide-sm">${esc(t(list[0].s.low ? 'plColLow' : 'plColTop'))}</th><th class="num hide-sm">${esc(t('plBestStreak'))}</th></tr></thead>
+    <tbody>${list.slice(0, ui.shown).map(({ p, s }, i) => `<tr data-p="${esc(p.name)}">
+      <td class="num rank">${i + 1}</td>
+      <td><div class="who">${avatar(p.name)}<div><b>${esc(p.name)}</b><small>${esc(t('plLastPlayed', fmtShort(s.last)))}</small></div></div></td>
+      <td class="num"><b>${s.wins}</b></td><td class="num">${s.played}</td><td class="num">${pct(s.wins, s.played)}%</td>
+      <td class="num" data-tip="${esc(t('plPlaceTip', (s.field / s.played).toFixed(1)))}">${(s.places / s.played).toFixed(1)}</td>
+      <td class="num hide-sm">${s.top ?? '–'}</td><td class="num hide-sm">${s.bestStreak}</td>
+    </tr>`).join('')}</tbody></table>
+    ${list.length > ui.shown ? `<div class="pl-more"><button class="btn small" id="more">${esc(t('hallMore'))} (${list.length - ui.shown})</button></div>` : ''}`;
+}
+
 function boardHTML() {
+  if (ui.game !== 'all' && ui.game !== 'cah') return tableBoardHTML(ui.game);
   const match = (p) => !ui.q || norm(p.name).includes(norm(ui.q));
   const rate = (p) => (p.rounds >= MIN_RANKED ? p.wins / p.rounds : -1);
   const sorts = {
@@ -389,22 +494,23 @@ function boardHTML() {
     xp: (a, b) => b.xp - a.xp,
     wins: (a, b) => b.wins - a.wins || a.rounds - b.rounds,
     rate: (a, b) => rate(b) - rate(a) || b.rounds - a.rounds,
-    games: (a, b) => b.gameWins - a.gameWins || b.wins - a.wins,
+    games: (a, b) => allWins(b) - allWins(a) || allGames(b) - allGames(a) || b.wins - a.wins,
     rounds: (a, b) => b.rounds - a.rounds,
     badges: (a, b) => b.badges.size - a.badges.size || b.xp - a.xp,
     first: (a, b) => a.first - b.first,
   };
-  const list = world.list.filter(match).sort(sorts[ui.sort]);
+  const list = world.list.filter((p) => match(p) && (ui.game === 'all' || p.rounds > 0)).sort(sorts[ui.sort]);
   const opt = (k) => `<option value="${k}" ${ui.sort === k ? 'selected' : ''}>${esc(t(`plSort_${k}`))}</option>`;
   if (!list.length) return `<p class="pl-empty">${esc(t('plNoMatch'))}</p>`;
   return `<div class="pl-bar">
       <span class="muted">${esc(t('plPlayersN', list.length))}</span>
       <span class="grow"></span>
+      ${gameFilterHTML()}
       <select class="select" id="sort" aria-label="${esc(t('plSort'))}">${Object.keys(sorts).map(opt).join('')}</select>
     </div>
     <table class="pl-table">
       <thead><tr><th class="num">#</th><th>${esc(t('plColPlayer'))}</th><th class="num">${esc(t('plRating'))}</th><th class="hide-sm">${esc(t('plColLevel'))}</th>
-        <th class="num">${esc(t('plColWins'))}</th><th class="num hide-sm">${esc(t('plColRounds'))}</th><th class="num hide-sm">${esc(t('plColRate'))}</th><th class="num hide-sm">👑</th><th class="hide-sm">${esc(t('plColBadges'))}</th></tr></thead>
+        <th class="num">${esc(t('plColWins'))}</th><th class="num hide-sm">${esc(t('plColRounds'))}</th><th class="num hide-sm">${esc(t('plColRate'))}</th><th class="num hide-sm" data-tip="${esc(t(ui.game === 'cah' ? 'plGamesWon' : 'plAllWonTip'))}">👑</th><th class="hide-sm">${esc(t('plColBadges'))}</th></tr></thead>
       <tbody>${list.slice(0, ui.shown).map((p) => `<tr data-p="${esc(p.name)}">
         <td class="num rank">${p.rank || (p.rando ? '🤖' : '<span class="zero" data-tip="' + esc(t('plProvisional', MIN_RANKED)) + '">–</span>')}</td>
         <td><div class="who">${avatar(p.name)}<div><b>${esc(p.name)}</b><small>${esc(t('plSeenSince', fmtDate(p.first)))}</small></div></div></td>
@@ -413,7 +519,7 @@ function boardHTML() {
         <td class="num">${p.wins}</td>
         <td class="num hide-sm">${p.rounds}</td>
         <td class="num hide-sm">${pct(p.wins, p.rounds)}%</td>
-        <td class="num hide-sm">${p.gameWins || '<span class="zero">0</span>'}</td>
+        <td class="num hide-sm">${(ui.game === 'cah' ? p.gameWins : allWins(p)) || '<span class="zero">0</span>'}</td>
         <td class="hide-sm">${badgeIcons(p, 4)}</td>
       </tr>`).join('')}</tbody>
     </table>
@@ -453,6 +559,7 @@ function timelineHTML() {
     if (e.kind === 'join') { ico = '👋'; txt = t('plEvJoin', n); }
     else if (e.kind === 'badge') { ico = BADGE_ICON[e.id]; txt = t('plEvBadge', n, esc(t(`plB_${e.id}`))); }
     else if (e.kind === 'title') { ico = '⬆️'; txt = t('plEvTitle', n, e.level, esc(titleOf(e.level))); }
+    else if (e.kind === 'tgame') { ico = kindIcon(e.game); txt = t('plEvTable', n, esc(kindName(e.game)), e.field); }
     else { ico = '👑'; txt = t('plEvGame', n, e.score, e.rounds); }
     return `<div class="ev ${e.kind}" ${e.r != null ? `data-round="${e.r}"` : ''}><i>${ico}</i><span>${txt}</span><time>${esc(fmtTime(e.at))}</time></div>`;
   };
@@ -510,12 +617,13 @@ function profileHTML(p) {
       <div class="pl-tile"><b>${esc(fmtShort(p.first))}</b><span>${esc(t('plFirstSeen', daysAgo(p.first)))}</span></div>
       <div class="pl-tile"><b>${p.rounds}</b><span>${esc(t('plStatRoundsPlayed'))}</span></div>
       <div class="pl-tile"><b>${p.wins}</b><span>${esc(t('plWinsRate', pct(p.wins, p.rounds)))}</span></div>
-      <div class="pl-tile"><b>${p.gameWins} <small>/ ${p.games.size}</small></b><span>${esc(t('plGamesWon'))}</span></div>
+      <div class="pl-tile"><b>${allWins(p)} <small>/ ${allGames(p)}</small></b><span>${esc(t('plGamesWon'))}</span></div>
       <div class="pl-tile"><b>${p.bestStreak}</b><span>${esc(t('plBestStreak'))}</span></div>
       <div class="pl-tile"><b>${p.czar}</b><span>${esc(t('plJudged'))}</span></div>
       <div class="pl-tile"><b>${p.writtenWins} <small>/ ${p.written}</small></b><span>${esc(t('plWriteIns'))}</span></div>
       <div class="pl-tile"><b>${p.days.size}</b><span>${esc(t('plDaysPlayed', fmtShort(p.last)))}</span></div>
     </section>
+    ${perGameHTML(p)}
     <section class="pl-charts">
       <div class="pl-chart"><h3>${esc(t('plChRating'))}</h3><p class="sub">${esc(t('plChRatingSub'))}</p><div class="line-chart" data-chart="me"></div></div>
       <div class="pl-chart"><h3>${esc(t('plChDays'))}</h3><p class="sub">${esc(t('plChDaysSub'))}</p>${daysHTML(p)}</div>
@@ -553,6 +661,22 @@ function profileHTML(p) {
         <span class="res">${mine?.won ? '🏆' : win ? `${esc(t('plWonBy', subName(win)))}` : ''}</span></div>`;
   }).join('')}</div></section>` : ''}`;
 }
+// A profile's games, one row each: CAH from its rounds, the others from their finished games.
+function perGameHTML(p) {
+  const rows = [];
+  if (p.rounds) rows.push({ kind: 'cah', played: p.games.size, wins: p.gameWins, extra: `${t('plRoundsWon', p.wins, p.rounds)} · ${ratingTxt(p.rating)} ${t('plRating')}`, last: p.last });
+  for (const s of [...p.tables.values()].sort((a, b) => b.played - a.played)) {
+    rows.push({ kind: s.kind, played: s.played, wins: s.wins, extra: `${t('plAvgPlace', (s.places / s.played).toFixed(1))} · ${t(s.low ? 'plLowScore' : 'plTopScore', s.top)}${s.bestStreak > 1 ? ` · ${t('plStreakN', s.bestStreak)}` : ''}`, last: s.last });
+  }
+  if (!rows.length) return '';
+  const fav = [...rows].sort((a, b) => b.played - a.played)[0];
+  const best = rows.filter((r) => r.played >= 3).sort((a, b) => b.wins / b.played - a.wins / a.played)[0];
+  return `<section><h2>${esc(t('plPerGame'))} <small>${esc(t('plPerGameSub', fav ? kindName(fav.kind) : '', best ? kindName(best.kind) : '–'))}</small></h2>
+    <table class="pl-table"><thead><tr><th>${esc(t('plColGame'))}</th><th class="num">👑</th><th class="num">${esc(t('plColPlayed'))}</th><th class="num">${esc(t('plColRate'))}</th><th class="hide-sm"></th><th class="num hide-sm">${esc(t('plColLast'))}</th></tr></thead>
+    <tbody>${rows.map((r) => `<tr><td><b>${kindIcon(r.kind)} ${esc(kindName(r.kind))}</b></td><td class="num"><b>${r.wins}</b></td><td class="num">${r.played}</td><td class="num">${pct(r.wins, r.played)}%</td>
+      <td class="hide-sm"><small class="muted">${esc(r.extra)}</small></td><td class="num hide-sm"><small>${esc(fmtShort(r.last))}</small></td></tr>`).join('')}</tbody></table></section>`;
+}
+
 function badgeRound(p, id) {
   const e = world.events.find((x) => x.kind === 'badge' && x.key === p.key && x.id === id);
   return e?.r ?? null;

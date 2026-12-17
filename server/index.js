@@ -7,6 +7,7 @@ const { Server } = require('socket.io');
 const cards = require('./cards');
 const stats = require('./stats');
 const history = require('./history');
+const results = require('./results');
 const access = require('./access');
 const visitors = require('./visitors');
 const monitorMod = require('./monitor');
@@ -154,6 +155,7 @@ app.get('/api/card-stats/summary', (req, res) => res.json(stats.summary()));
 // Hall of Fame (/hall.html): every pack with how much it was played, and one pack's cards, the
 // combinations they were played in and the rounds they were part of (see history.js). pack=all: everything.
 history.init(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
+results.init(process.env.DATA_DIR || path.join(__dirname, '..', 'data'));
 const packKeys = (id) => {
   const c = cards.getPackCards(id);
   return {
@@ -200,7 +202,7 @@ app.get('/api/hall', (req, res) => {
 // Player profiles (/players.html): every recorded round; ratings, levels, badges and rivals are worked out in the page.
 app.get('/api/players', (req, res) => {
   res.set('Cache-Control', 'no-store');
-  res.json({ since: history.since(), rounds: history.all() });
+  res.json({ since: history.since(), rounds: history.all(), games: results.all() });
 });
 app.get('/api/packs/:id', (req, res) => {
   try { res.json(cards.getPack(req.params.id, viewerOf(req))); } catch (e) { sendError(res, e); }
@@ -794,7 +796,7 @@ io.on('connection', (socket) => {
 // Docker stops the server with SIGTERM: save what's pending and exit at once (as PID 1, Node
 // would otherwise ignore it and Docker would kill it 10 seconds later).
 for (const signal of ['SIGTERM', 'SIGINT']) {
-  process.on(signal, () => { cards.flush(); stats.flush(); history.flush(); process.exit(0); });
+  process.on(signal, () => { cards.flush(); stats.flush(); history.flush(); results.flush(); process.exit(0); });
 }
 
 server.listen(PORT, () => {

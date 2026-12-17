@@ -33,6 +33,11 @@
     .avatar.big { width: 64px; height: 64px; font-size: 28px; }
     .avatar.huge { width: 96px; height: 96px; font-size: 44px; flex: none; }
 
+    .pl-games { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 10px; }
+    .pl-game { display: grid; gap: 2px; text-align: left; padding: 12px 14px; border-radius: 14px; border: 1px solid var(--line, #8883); background: var(--card, #fff1); color: inherit; font: inherit; cursor: pointer; }
+    .pl-game i { font-style: normal; font-size: 1.6em; }
+    .pl-game small { opacity: .7; }
+    .pl-game.on { outline: 2px solid var(--accent, #338ced); }
     .pl-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; }
     .pl-tile { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; padding: 14px 16px; }
     .pl-tile b { display: block; font-size: 28px; font-weight: 900; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
