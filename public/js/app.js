@@ -4,6 +4,7 @@ import * as fx from './fx.js';
 import * as pres from './president.js';
 import * as fish from './gofish.js';
 import * as lastcard from './lastcard.js';
+import * as dom from './dominoes.js';
 import * as audio from './audio.js';
 import { initCast, castRoom, castStatus, castDevice, onCastChange, toggleCast } from './cast.js';
 import {
@@ -68,10 +69,11 @@ const GAMES = [
   { id: 'president', icon: '👑' },
   { id: 'gofish', icon: '🐟' },
   { id: 'lastcard', icon: '🌈' },
+  { id: 'dominoes', icon: '<i class="d-ico"></i>' },
 ];
 const gameOf = (s) => s?.game || 'cah';
 // The card table games (everything but Cards Against Humanity): each one's screen module.
-const TABLE_GAMES = { president: pres, lastcard, gofish: fish };
+const TABLE_GAMES = { president: pres, lastcard, dominoes: dom, gofish: fish };
 const tableGame = (s) => TABLE_GAMES[gameOf(s)] || null;
 const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
 const homeGame = {
@@ -231,7 +233,7 @@ function onTheClock() {
   if (!state) return false;
   if (WATCH) return true;
   const meId = state.me?.id;
-  if (gameOf(state) === 'lastcard') return lastcard.onTheClock(state);
+  if (tableGame(state)?.onTheClock) return tableGame(state).onTheClock(state);
   if (gameOf(state) === 'president') {
     if (state.phase === 'playing') return state.turn === meId;
     return state.phase === 'swapping' && state.me?.swap?.role === 'high' && !state.me.swap.done;
@@ -334,6 +336,7 @@ const screens = {
   lock: Lock, home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library,
   'pgame-president': () => pres.Table(presApi), 'lobby-president': Lobby,
   'pgame-lastcard': () => lastcard.Table(presApi), 'lobby-lastcard': Lobby,
+  'pgame-dominoes': () => dom.Table(presApi), 'lobby-dominoes': Lobby,
   'pgame-gofish': () => fish.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-gofish': Lobby,
 };
 
@@ -601,9 +604,7 @@ function Home() {
   const game = homeGame.get();
   const fan = game === 'president'
     ? `<div class="fan p-fan">${pres.playingCard('2H')}${pres.playingCard('AS')}${pres.playingCard('3C')}</div>`
-    : game === 'lastcard' ? lastcard.homeFan()
-    : game === 'gofish' ? fish.homeFan()
-    : `<div class="fan">
+    : TABLE_GAMES[game]?.homeFan ? TABLE_GAMES[game].homeFan() : `<div class="fan">
       ${cardHTML({ type: 'white', text: fr ? 'Une raclette à 3 h du matin.' : 'A disappointing birthday party.' })}
       ${cardHTML({ type: 'black', text: fr ? 'Ce soir, entre amis : _.' : 'What ruins friendships faster than _?' })}
       ${cardHTML({ type: 'white', text: fr ? 'Ce jeu de cartes.' : 'This card game.' })}
@@ -616,7 +617,7 @@ function Home() {
     </div>
     ${fan}
     <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
-    <p class="tagline">${esc({ president: t('p_tagline'), gofish: t('f_tagline'), lastcard: t('l_tagline') }[game] || t('tagline'))}</p>
+    <p class="tagline">${esc(game === 'president' ? t('p_tagline') : game === 'lastcard' ? t('l_tagline') : TABLE_GAMES[game]?.tagline ? t(TABLE_GAMES[game].tagline) : t('tagline'))}</p>
     <div class="game-switch" role="group" aria-label="${esc(t('gameSwitch'))}">
       ${GAMES.map((g) => `<button data-game="${g.id}" class="${g.id === game ? 'on' : ''}"><span class="gs-ic">${g.icon}</span>${esc(t(`game_${g.id}`))}</button>`).join('')}
     </div>
@@ -914,7 +915,7 @@ function Lobby() {
       };
     });
     box.querySelectorAll('[data-cycle]').forEach((b) => {
-      b.onclick = () => { const k = b.dataset.cycle; if (+b.dataset.v !== (s[k] || 0)) send({ [k]: +b.dataset.v }); };
+      b.onclick = () => { const k = b.dataset.cycle; const v = Number.isNaN(+b.dataset.v) ? b.dataset.v : +b.dataset.v; if (v !== (s[k] || 0)) send({ [k]: v }); }; // (numbers, or words like 'draw')
     });
     box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
     $('[data-public]', box).onchange = (e) => act('room:public', { on: e.target.checked });
@@ -960,7 +961,7 @@ function Lobby() {
     }
     const bots = $('#bots', el);
     const botCount = state.players.filter((p) => p.isBot || p.sim).length;
-    const bKey = `${isPres && isHost}:${botCount}:${state.players.length}:${getLang()}`;
+    const bKey = `${gameOf(state)}:${isPres && isHost}:${botCount}:${state.players.length}:${getLang()}`;
     if (bots.dataset.k !== bKey) {
       bots.dataset.k = bKey;
       bots.innerHTML = isPres && isHost ? `<button class="btn small" data-addbot ${state.players.length >= state.settings.maxPlayers ? 'disabled' : ''}>🤖 ${esc(t('p_addBot'))}</button>
@@ -990,7 +991,7 @@ function Lobby() {
       actions.dataset.k = aKey;
       actions.innerHTML = isHost
         ? `<button class="btn primary block ${enough ? 'pulse' : ''}" id="start" ${enough ? '' : 'disabled'}>${esc(t('startGame'))}</button>
-           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t(tg?.minPlayers === 2 ? 'l_needPlayers' : isPres ? 'p_needPlayers' : 'needPlayers'))}</div>`}`
+           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t(tg?.needPlayers || (tg?.minPlayers === 2 ? 'l_needPlayers' : isPres ? 'p_needPlayers' : 'needPlayers')))}</div>`}`
         : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`;
       const st = $('#start', actions);
       if (st) st.onclick = () => act('game:start');

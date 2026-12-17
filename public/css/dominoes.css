@@ -1,0 +1,178 @@
+/* ---------- Dominoes (public/js/dominoes.js) ---------- */
+
+/* A domino: --s is its short side (set on the tile or a parent). .d-v stands up, .d-h lies down. */
+.d-tile {
+  position: relative; display: inline-flex; flex: none; box-sizing: border-box; user-select: none;
+  width: calc(var(--s, 32px) * 2); height: var(--s, 32px); flex-direction: row;
+  border-radius: calc(var(--s, 32px) * .16);
+  background: linear-gradient(150deg, #fffdf5 0%, #f4eedc 60%, #e6dcc2 100%);
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .14), inset 0 calc(var(--s, 32px) * -.05) 0 rgba(120, 100, 60, .25),
+    inset 0 calc(var(--s, 32px) * .04) 0 rgba(255, 255, 255, .9), 0 calc(var(--s, 32px) * .08) calc(var(--s, 32px) * .2) rgba(0, 0, 0, .45);
+}
+.d-tile.d-v { width: var(--s, 32px); height: calc(var(--s, 32px) * 2); flex-direction: column; }
+.d-half {
+  width: var(--s, 32px); height: var(--s, 32px); box-sizing: border-box; flex: none; padding: calc(var(--s, 32px) * .15);
+  display: grid; grid-template: repeat(3, 1fr) / repeat(3, 1fr); place-items: center;
+}
+.d-half i {
+  width: calc(var(--s, 32px) * .19); height: calc(var(--s, 32px) * .19); border-radius: 50%;
+  background: radial-gradient(circle at 35% 30%, #4a4a4a 0%, #111 55%, #000 100%); box-shadow: 0 .5px 0 rgba(255, 255, 255, .6);
+}
+.d-half b { width: 0; height: 0; }
+/* The divider and its brass pin. */
+.d-tile::before { content: ''; position: absolute; background: rgba(0, 0, 0, .38); }
+.d-tile.d-v::before { left: 14%; right: 14%; top: 50%; height: max(1px, calc(var(--s, 32px) * .04)); transform: translateY(-50%); }
+.d-tile:not(.d-v)::before { top: 14%; bottom: 14%; left: 50%; width: max(1px, calc(var(--s, 32px) * .04)); transform: translateX(-50%); }
+.d-tile::after {
+  content: ''; position: absolute; left: 50%; top: 50%; width: calc(var(--s, 32px) * .1); height: calc(var(--s, 32px) * .1);
+  border-radius: 50%; transform: translate(-50%, -50%); background: radial-gradient(circle at 35% 35%, #f6dc8a, #a07a22);
+}
+
+/* Face down: red with a white rim. --s on a parent sizes them; .d-h lies down. */
+.d-back {
+  display: inline-block; flex: none; box-sizing: border-box; width: calc(var(--s, 10px) * 1); height: calc(var(--s, 10px) * 2);
+  border-radius: calc(var(--s, 10px) * .2); border: max(1.5px, calc(var(--s, 10px) * .12)) solid #fff;
+  background: repeating-linear-gradient(45deg, #8f1d2c 0 3px, #b52b3f 3px 6px); box-shadow: 0 1px 3px rgba(0, 0, 0, .45);
+}
+.d-back.d-h { width: calc(var(--s, 10px) * 2); height: var(--s, 10px); }
+
+/* The game switch icon: a tiny domino with a pip in each half. */
+.d-ico {
+  display: inline-block; width: 12px; height: 20px; border-radius: 3px; vertical-align: middle; font-style: normal;
+  background:
+    radial-gradient(circle at 50% 26%, #111 0 1.8px, transparent 2.3px),
+    radial-gradient(circle at 50% 74%, #111 0 1.8px, transparent 2.3px),
+    linear-gradient(#111, #111) 50% 50% / 70% 1px no-repeat,
+    #fffdf5;
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, .45), 0 1px 2px rgba(0, 0, 0, .35);
+}
+
+/* Home: three big tiles fanned out. */
+.fan.d-fan .d-tile { position: absolute; left: 50%; top: 14px; --s: 58px; margin-left: -29px; transform-origin: 50% 120%; }
+.fan.d-fan .d-tile:nth-child(1) { animation: fan1 1s var(--ease) both .1s, float 6s ease-in-out infinite 1.1s; }
+.fan.d-fan .d-tile:nth-child(2) { animation: fan2 1s var(--ease) both .2s, float 6s ease-in-out infinite 1.8s; }
+.fan.d-fan .d-tile:nth-child(3) { animation: fan3 1s var(--ease) both .3s, float 6s ease-in-out infinite 2.4s; }
+
+/* Seats. */
+.d-screen { gap: 10px; }
+.d-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 1068px; margin: 10px auto 0; }
+.d-seat {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 16px;
+  background: var(--bg2); border: 1px solid var(--line); min-width: 0; transition: box-shadow .3s, transform .3s var(--ease), opacity .3s;
+  animation: pop .45s var(--ease) both;
+}
+.d-seat .avatar { width: 34px; height: 34px; }
+.d-seat-txt { display: flex; flex-direction: column; min-width: 0; }
+.d-seat-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.d-seat-txt small { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.d-seat.turn { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(255, 210, 63, .35); transform: translateY(-2px); }
+.d-seat.passed { opacity: .55; }
+.d-seat.off { opacity: .4; }
+.d-mini { --s: 8px; display: flex; align-items: center; margin-left: 2px; }
+.d-mini .d-back { margin-left: -3px; border-width: 1.5px; }
+.d-mini .d-back:first-child { margin-left: 0; }
+.d-mini b { margin-left: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+
+/* The table: green felt in a wooden frame, the line of play in the middle. */
+.d-table {
+  position: relative; width: 100%; max-width: 980px; margin: 4px auto 0; border-radius: 28px; padding: 22px 14px 14px; min-height: 220px;
+  background: radial-gradient(ellipse at 50% 40%, #1f6b46 0%, #14513a 55%, #0d3826 100%);
+  box-shadow: inset 0 0 0 6px #3a2618, inset 0 0 0 8px #5b3c26, inset 0 12px 40px rgba(0, 0, 0, .45), 0 18px 40px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box;
+}
+.d-line { width: 100%; display: flex; justify-content: center; min-height: 90px; align-items: center; }
+.d-snake { display: flex; flex-direction: column; gap: calc(var(--s) * .3); max-width: 100%; }
+.d-row { display: flex; align-items: center; gap: calc(var(--s) * .08); height: calc(var(--s) * 2); }
+.d-row.rev { flex-direction: row-reverse; }
+.d-snake .d-tile { transition: transform .3s var(--ease); }
+.d-snake .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
+@keyframes dDrop {
+  0% { transform: translateY(-50px) scale(1.5) rotate(-10deg); opacity: 0; filter: drop-shadow(0 20px 12px rgba(0, 0, 0, .5)); }
+  60% { opacity: 1; }
+}
+/* The open ends: glowing targets for a tile that fits both. Always there, so the line doesn't move. */
+.d-end {
+  flex: none; width: var(--s); height: calc(var(--s) * 1.6); padding: 0; border-radius: calc(var(--s) * .2);
+  border: 2px dashed var(--accent); background: rgba(255, 210, 63, .14); visibility: hidden; cursor: pointer;
+}
+.d-end.on { visibility: visible; animation: dEnd 1s ease-in-out infinite alternate; }
+@keyframes dEnd { to { background: rgba(255, 210, 63, .38); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } }
+
+.d-empty { --s: 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: .55; }
+.d-empty .d-back { margin: -6px 0; }
+.d-empty .d-back:nth-child(1) { transform: rotate(-8deg); }
+.d-empty .d-back:nth-child(3) { transform: rotate(8deg); }
+.d-empty small { margin-top: 12px; color: #e7f6ee; font-weight: 700; font-size: 13px; }
+.d-wait { text-align: center; color: #fff; }
+.d-wait small { display: block; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; opacity: .8; }
+.d-wait b { font-size: 48px; letter-spacing: .2em; }
+.d-msg { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.d-msg .status { margin: 0; }
+.d-last { color: #d6eee2; font-weight: 700; font-size: 12.5px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+
+/* The boneyard: a small stack in the corner. */
+.d-table.has-bone { padding-top: 42px; }
+.d-bone { position: absolute; top: 14px; right: 20px; --s: 9px; display: flex; align-items: center; gap: 6px; color: #e7f6ee; }
+.d-stack { display: flex; flex-direction: column; align-items: center; }
+.d-stack .d-back { margin-top: -5px; }
+.d-stack .d-back:first-child { margin-top: 0; }
+.d-bone b { font-size: 15px; font-weight: 900; line-height: 1; }
+.d-bone small { font-size: 9.5px; font-weight: 800; text-transform: uppercase; letter-spacing: .06em; opacity: .8; }
+
+/* Hand results. */
+.d-panel { width: 100%; max-width: 760px; margin: 0 auto; }
+.d-results h3 { margin-bottom: 4px; }
+.d-res-sum { margin: 0 0 8px; font-weight: 700; }
+.d-gain { color: var(--good); font-weight: 900; }
+.d-champ { color: var(--accent); font-size: 17px; }
+.d-res { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); animation: dealIn .4s var(--ease) both; flex-wrap: wrap; }
+.d-res:first-of-type { border-top: 0; }
+.d-res .n { flex: 1; font-weight: 800; min-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.d-res.win .n { color: var(--good); }
+.d-res .pts { font-weight: 900; color: var(--good); }
+.d-res-tiles { --s: 15px; display: flex; flex-wrap: wrap; gap: 3px; }
+.d-res-pips { font-weight: 800; color: var(--muted); font-size: 13px; min-width: 56px; text-align: right; }
+.d-rules ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.d-rules li { margin: 3px 0; }
+.sheet .d-rules { margin-top: 12px; }
+.d-prog { display: block; height: 4px; border-radius: 4px; background: var(--line); margin-top: 4px; overflow: hidden; max-width: 180px; }
+.d-prog i { display: block; height: 100%; background: var(--accent); border-radius: inherit; }
+
+/* Your hand: standing tiles, wrapping onto a second row when you've drawn a lot. */
+.d-hand-area { margin-top: auto; }
+.d-hand { --s: clamp(28px, 8.6vw, 44px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 20px 8px 8px; width: 100%; box-sizing: border-box; }
+.d-hand .d-tile { cursor: pointer; transition: transform .22s var(--ease), filter .2s, box-shadow .2s; }
+.d-hand .d-tile.deal { animation: handDeal .5s var(--ease) both; animation-delay: calc(var(--d) * .05s); }
+.d-hand .d-tile.selected { transform: translateY(-16px); box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .55); }
+.d-hand.myturn .d-tile.ok:not(.selected) { box-shadow: 0 0 0 2px rgba(61, 220, 151, .8), 0 0 16px rgba(61, 220, 151, .35), 0 4px 10px rgba(0, 0, 0, .45); }
+.d-hand .d-tile.dim { filter: brightness(.45) saturate(.6); }
+.d-hand .d-tile.new { box-shadow: 0 0 0 2px var(--good), 0 4px 10px rgba(0, 0, 0, .45); animation: dDrawn .5s var(--ease) both; }
+@keyframes dDrawn { from { transform: translateY(-60px) scale(.6); opacity: 0; } }
+.d-hand .d-tile.fly { animation: flyUp .5s var(--ease-out) forwards; pointer-events: none; }
+@media (hover: hover) { .d-hand .d-tile:hover:not(.selected):not(.dim) { transform: translateY(-6px); } }
+
+@media (min-width: 900px) {
+  .d-hand { --s: 46px; gap: 10px; }
+  .d-table { min-height: 280px; padding: 28px 22px 18px; }
+  .d-res-tiles { --s: 17px; }
+}
+
+/* The TV screen: no hand, everything bigger. */
+.d-tv { max-width: none; }
+.d-tv .d-table { max-width: 1500px; min-height: 52vmin; padding: 4vmin 3vmin 2.5vmin; }
+.d-tv .d-seat .avatar { width: 5vmin; height: 5vmin; font-size: 2.4vmin; }
+.d-tv .d-seat-txt b { font-size: 2.4vmin; max-width: none; }
+.d-tv .d-seat-txt small { font-size: 1.7vmin; }
+.d-tv .d-mini { --s: 1.2vmin; }
+.d-tv .d-mini b { font-size: 2.4vmin; }
+.d-tv .d-msg .status { font-size: 3vmin; }
+.d-tv .d-last { font-size: 2vmin; }
+.d-tv .d-table.has-bone { padding-top: 7vmin; }
+.d-tv .d-bone { --s: 1.4vmin; top: 2.4vmin; right: 3vmin; gap: 1vmin; }
+.d-tv .d-bone b { font-size: 2.4vmin; }
+.d-tv .d-bone small { font-size: 1.4vmin; }
+.d-tv .d-panel { max-width: 1200px; }
+.d-tv .d-res { font-size: 2.2vmin; }
+.d-tv .d-res-tiles { --s: 2.4vmin; }
+.d-tv .d-results h3 { font-size: 3vmin; }
+.d-tv .d-res-sum { font-size: 2.4vmin; }

@@ -1,0 +1,474 @@
+// Dominoes: the table screen, its lobby settings and its sounds and banners.
+// The rules live on the server (server/games/dominoes.js); this only shows the view it sends.
+import { t } from './i18n.js';
+import * as audio from './audio.js';
+import * as fx from './fx.js';
+import { fireworks } from './confetti.js';
+import { $, esc, h, vibrate, avatar, toast, sheet, ICONS } from './ui.js';
+
+export const TURN_TIMES = [0, 15, 20, 30, 45, 60];
+const TARGETS = [50, 100, 150, 200, 250];
+const nums = (tile) => String(tile).split('-').map(Number);
+const isDouble = (tile) => { const [a, b] = nums(tile); return a === b; };
+const pipsOf = (tile) => nums(tile).reduce((x, y) => x + y, 0);
+const tileText = (tile) => nums(tile).join('|');
+
+// Pip spots in a 3x3 grid (0 = top left, 8 = bottom right). A 6 runs along the long side of the tile.
+const PIPS = { 0: [], 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8] };
+const SIX_ROWS = [0, 1, 2, 6, 7, 8];
+function half(n, horiz) {
+  const on = n === 6 && horiz ? SIX_ROWS : PIPS[n] || [];
+  let cells = '';
+  for (let i = 0; i < 9; i++) cells += on.includes(i) ? '<i></i>' : '<b></b>';
+  return `<span class="d-half">${cells}</span>`;
+}
+
+// One domino, face up. The first number is drawn first (top, or left with cls "d-h"): pass "5-3" to show the 5 first.
+// data-tile is always the sorted tile ("3-5"). Size: --s (the short side) on the tile or a parent.
+export function tileHTML(tile, cls = '') {
+  const [a, b] = nums(tile);
+  const horiz = /(^|\s)d-h(\s|$)/.test(cls);
+  return `<div class="d-tile ${horiz ? '' : 'd-v'} ${cls}" data-tile="${Math.min(a, b)}-${Math.max(a, b)}">${half(a, horiz)}${half(b, horiz)}</div>`;
+}
+const backHTML = (cls = '') => `<i class="d-back ${cls}"></i>`;
+
+export function homeFan() {
+  return `<div class="fan d-fan">${tileHTML('6-6')}${tileHTML('3-5')}${tileHTML('1-4')}</div>`;
+}
+
+export const META = {
+  minPlayers: 2,
+  tagline: 'd_tagline',
+  needPlayers: 'd_needPlayers',
+  addBot: 'dom:addBot',
+  removeBot: 'dom:removeBot',
+  onTheClock(state, { WATCH } = {}) {
+    if (!state) return false;
+    if (WATCH) return true;
+    return state.phase === 'playing' && !!state.me && state.turn === state.me.id;
+  },
+};
+// What app.js's TABLE_GAMES reads (the same names as lastcard.js).
+export const { minPlayers, tagline, needPlayers } = META;
+export const botEvents = { add: META.addBot, remove: META.removeBot };
+export const onTheClock = (state) => META.onTheClock(state);
+
+// ---------- lobby settings ----------
+export function settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime }) { // eslint-disable-line no-unused-vars
+  return `<div class="setting"><div class="s-label"><b>${esc(t('d_target'))}</b><small>${esc(t('d_targetDesc'))}</small></div>${cycle('target', TARGETS, (v) => `${v || 100} ${t('d_pts')}`)}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('maxPlayers'))}</b></div>${stepper('maxPlayers', 2, 4)}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('d_mode'))}</b><small>${esc(t('d_modeDesc'))}</small></div>${cycle('mode', ['draw', 'block'], (v) => t(`d_mode_${v || 'draw'}`))}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('d_turnTime'))}</b><small>${esc(t('d_turnTimeDesc'))}</small></div>${cycle('turnTime', TURN_TIMES, fmtTurnTime)}</div>`;
+}
+
+export function rulesHTML() {
+  return `<div class="panel d-rules"><h3>${esc(t('d_rulesTitle'))}</h3><ul>${t('d_rules').map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+}
+
+// ---------- sounds and banners when something happens ----------
+export function effects(state, p, { WATCH }) {
+  p = p || {};
+  const meId = state.me?.id;
+  const name = (id) => state.players.find((x) => x.id === id)?.name || '?';
+  if (state.phase !== p.phase || state.round !== p.round) {
+    if (state.phase === 'playing' && (p.phase !== 'playing' || state.round !== p.round)) {
+      audio.sfx('shuffle'); audio.sfx('deal');
+      if (!WATCH) fx.banner(`<small>${esc(t('d_handN', state.round))}</small><b>${esc(t('d_shuffled'))}</b>`, { kind: 'round', ms: 1500 });
+    }
+    if ((state.phase === 'roundEnd' || state.phase === 'gameOver') && state.results && p.phase === 'playing') {
+      const r = state.results;
+      const won = !!meId && r.winnerId === meId;
+      const inHand = r.hands.some((x) => x.playerId === meId);
+      if (r.reason === 'domino') {
+        fx.banner(`<small>${esc(name(r.winnerId))}</small><b>${esc(t('d_domino'))}</b>`, { kind: 'win', ms: 1900 });
+      } else {
+        fx.banner(`<small>${esc(r.winnerId ? t('d_fewestPips', name(r.winnerId)) : t('d_noPoints'))}</small><b>${esc(t('d_blockedTitle'))}</b>`, { kind: 'round', ms: 1900 });
+      }
+      if (won || (WATCH && r.winnerId)) {
+        audio.sfx('fanfare');
+        fx.rain(['🎉', '⭐', '🏆'], 26);
+        if (r.reason === 'domino' || WATCH) fireworks(WATCH ? 8 : 5, 2400, () => audio.sfx('firework'));
+        if (won) vibrate([40, 40, 80]);
+      } else if (inHand) audio.sfx(r.reason === 'blocked' ? 'sad' : 'submitDone');
+    }
+  }
+  if (state.phase !== 'playing') return;
+  const fresh = state.round === p.round && p.moveNo != null ? (state.log || []).filter((e) => e.n > p.moveNo) : [];
+  for (const e of fresh) {
+    if (e.kind === 'play') audio.sfx(isDouble(e.tile) ? 'flip' : 'play');
+    if (e.kind === 'draw') audio.sfx(e.playerId === meId ? 'deal' : 'select');
+    if (e.kind === 'pass') {
+      audio.sfx('tap');
+      if (e.playerId === meId && !WATCH) toast(t('d_youPassed'));
+    }
+  }
+  if (!WATCH && meId && state.turn === meId && p.turn !== meId) {
+    audio.sfx('czar'); vibrate([30, 60, 30]);
+  }
+}
+
+// ---------- the line of play: a snake of rows that turn at each edge ----------
+// Each row is as wide as the table allows; odd rows run right to left (tiles drawn with their
+// halves swapped so matching numbers touch). Doubles stand crosswise. --s shrinks as the line grows.
+function chunkRows(line, s, width) {
+  const gap = s * 0.08;
+  const cap = width - 2 * (s + gap); // room for the two open-end targets
+  const rows = [];
+  let row = [];
+  let w = 0;
+  for (const e of line) {
+    const tw = (e.a === e.b ? s : 2 * s) + gap;
+    if (row.length && w + tw > cap) { rows.push(row); row = []; w = 0; }
+    row.push(e); w += tw;
+  }
+  if (row.length) rows.push(row);
+  return rows;
+}
+function layoutLine(line, width, maxH, sMax, sMin) {
+  let s = sMax;
+  for (; s > sMin; s -= 1) {
+    const rows = chunkRows(line, s, width);
+    if (rows.length * 2 * s + (rows.length - 1) * s * 0.3 <= maxH) return { s, rows };
+  }
+  return { s: sMin, rows: chunkRows(line, sMin, width) };
+}
+
+// ---------- the table ----------
+export function Table(api) {
+  const { getState, act, leaveGame, soundButton, bindSound, WATCH } = api;
+  const el = h(`<div class="screen game wide d-screen ${WATCH ? 'd-tv' : ''}">
+    <div class="game-top">
+      ${WATCH ? '' : `<button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>`}
+      <div class="round" id="round"></div>
+      <div class="spacer"></div>
+      <span class="turn-clock hidden" data-turn-clock></span>
+      ${WATCH ? '' : soundButton()}
+      <button class="score-pill" id="scores"></button>
+    </div>
+    <div class="d-seats" id="seats"></div>
+    <div class="d-table" id="table">
+      <div class="d-bone hidden" id="bone"></div>
+      <div class="d-line" id="line"></div>
+      <div class="d-msg" id="msg"></div>
+    </div>
+    <div class="d-panel" id="panel"></div>
+    <div class="hand-area d-hand-area" id="handArea">
+      <div class="hand-hint" id="hint"></div>
+      <div class="d-hand" id="hand"></div>
+      <div class="hand-actions" id="actions"></div>
+    </div>
+  </div>`);
+  const ui = { sel: null, phaseKey: '', shownN: -1, lineKey: '', prevHand: null, handRound: null, fresh: [] };
+  const state = () => getState();
+  const me = () => state().me;
+  const nameOf = (id) => state().players.find((p) => p.id === id)?.name || '?';
+  const myTurn = () => state().phase === 'playing' && !!me() && state().turn === me().id;
+  const sidesOf = (tile) => (myTurn() ? me().plays?.find((x) => x.tile === tile)?.sides || [] : []);
+
+  $('#leave', el)?.addEventListener('click', leaveGame);
+  $('#scores', el).onclick = standings;
+  if (!WATCH) bindSound(el);
+
+  function standings() {
+    const s = state();
+    const target = s.settings.target || 100;
+    const rows = [...s.players].sort((a, b) => b.score - a.score).map((p) => `<div class="score-row ${p.connected ? '' : 'muted'}">
+      ${avatar(p.name)}<span class="n">${esc(p.name)}${p.id === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}
+        <span class="d-prog"><i style="width:${Math.min(100, (p.score / target) * 100).toFixed(1)}%"></i></span></span>
+      <span class="pts">${p.score}</span></div>`).join('');
+    sheet(`<h3>${esc(t('scores'))}</h3><p class="muted" style="font-size:13px;margin:0 0 4px">${esc(t('d_targetLine', target))} · ${esc(t(`d_mode_${s.settings.mode || 'draw'}`))}</p>
+      ${rows}<p class="muted" style="font-size:12.5px">${esc(t('d_pointsHow'))}</p>${rulesHTML()}`);
+  }
+
+  // Seats: everyone else, in turn order starting after me (the TV shows everyone).
+  function seatsOrder() {
+    const s = state();
+    const ids = s.seats?.length ? s.seats.filter((id) => s.players.some((p) => p.id === id)) : s.players.map((p) => p.id);
+    for (const p of s.players) if (!ids.includes(p.id)) ids.push(p.id);
+    if (!s.me) return ids;
+    const i = ids.indexOf(s.me.id);
+    return i < 0 ? ids : [...ids.slice(i + 1), ...ids.slice(0, i)];
+  }
+
+  function updateSeats() {
+    const s = state();
+    const box = $('#seats', el);
+    const html = seatsOrder().map((id) => {
+      const p = s.players.find((x) => x.id === id);
+      const turn = s.phase === 'playing' && s.turn === id;
+      const st = !p.inRound && s.phase !== 'lobby' ? t('d_waitingNext') : !p.connected ? t('d_offline') : p.passed && s.phase === 'playing' ? t('d_passed') : '';
+      const n = p.tiles || 0;
+      const mini = s.phase === 'lobby' || !p.inRound ? '' : `<div class="d-mini">${Array.from({ length: Math.min(n, 7) }, () => backHTML()).join('')}<b>${n}</b></div>`;
+      return `<div class="d-seat ${turn ? 'turn' : ''} ${p.passed && s.phase === 'playing' ? 'passed' : ''} ${p.connected ? '' : 'off'}" data-id="${id}">
+        ${avatar(p.name)}<div class="d-seat-txt"><b>${p.isBot || p.sim ? '🤖 ' : ''}${esc(p.name)}</b>${st ? `<small>${esc(st)}</small>` : `<small>${p.score} ${esc(t('d_pts'))}</small>`}</div>${mini}</div>`;
+    }).join('');
+    if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  }
+
+  function updateBone() {
+    const s = state();
+    const box = $('#bone', el);
+    const show = (s.phase === 'playing' || s.phase === 'roundEnd') && (s.settings.mode || 'draw') === 'draw';
+    box.classList.toggle('hidden', !show);
+    $('#table', el).classList.toggle('has-bone', show);
+    const html = show ? `<div class="d-stack">${Array.from({ length: Math.min(3, s.boneyard) }, () => backHTML('d-h')).join('')}</div>
+      <b>${s.boneyard}</b><small>${esc(t('d_boneyard'))}</small>` : '';
+    if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
+  }
+
+  // The snake. Rebuilt only when the line or the room for it changes; the end targets just toggle.
+  function updateLine() {
+    const s = state();
+    const box = $('#line', el);
+    const table = $('#table', el);
+    if (s.phase === 'lobby') {
+      const k = `lobby:${s.code}`;
+      if (ui.lineKey !== k) { ui.lineKey = k; box.innerHTML = `<div class="d-wait"><small>${esc(t('roomCode'))}</small><b>${esc(s.code)}</b></div>`; }
+      return;
+    }
+    const line = s.line || [];
+    if (!line.length) {
+      ui.shownN = -1; // a new hand: its first tile drops in
+      const k = `empty:${s.round}`;
+      if (ui.lineKey !== k) {
+        ui.lineKey = k;
+        box.innerHTML = `<div class="d-empty">${backHTML('d-h')}${backHTML('d-h')}${backHTML('d-h')}<small>${esc(t('d_lineEmpty'))}</small></div>`;
+      }
+      return;
+    }
+    const cs = getComputedStyle(table);
+    const width = Math.max(120, table.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+    const vmin = Math.min(innerWidth, innerHeight);
+    const sMax = WATCH ? Math.round(vmin * 0.075) : Math.round(Math.min(innerWidth >= 900 ? 46 : 40, width / 8));
+    const maxH = WATCH ? innerHeight * 0.5 : Math.min(innerHeight * 0.42, 420);
+    const { s: size, rows } = layoutLine(line, width, maxH, sMax, WATCH ? 12 : 14);
+    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${size}|${Math.round(width)}`;
+    if (ui.lineKey !== k) {
+      ui.lineKey = k;
+      const newest = line.reduce((m, e) => Math.max(m, e.n), -1);
+      const drop = newest > ui.shownN ? newest : null;
+      ui.shownN = newest;
+      const rowW = Math.max(...rows.map((r) => r.reduce((w, e) => w + (e.a === e.b ? size : 2 * size) + size * 0.08, 0))) + 2 * size * 1.08;
+      box.innerHTML = `<div class="d-snake" style="--s:${size}px;width:${Math.ceil(rowW)}px">${rows.map((row, ri) => {
+        const rev = ri % 2 === 1;
+        const tiles = row.map((e) => {
+          const dbl = e.a === e.b;
+          const face = rev ? `${e.b}-${e.a}` : `${e.a}-${e.b}`;
+          return tileHTML(face, `${dbl ? '' : 'd-h'} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`);
+        }).join('');
+        const left = ri === 0 ? `<button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>` : '';
+        const right = ri === rows.length - 1 ? `<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button>` : '';
+        return `<div class="d-row ${rev ? 'rev' : ''}">${left}${tiles}${right}</div>`;
+      }).join('')}</div>`;
+      box.querySelectorAll('.d-end').forEach((b) => { b.onclick = () => { if (ui.sel && b.classList.contains('on')) play(ui.sel, b.dataset.side); }; });
+    }
+    const sides = ui.sel ? sidesOf(ui.sel) : [];
+    box.querySelectorAll('.d-end').forEach((b) => b.classList.toggle('on', sides.includes(b.dataset.side)));
+  }
+
+  function lastAction() {
+    const s = state();
+    const log = s.log || [];
+    const e = log[log.length - 1];
+    if (!e || s.phase !== 'playing') return '';
+    const you = e.playerId === s.me?.id;
+    if (e.kind === 'draw') {
+      let k = 0;
+      for (let i = log.length - 1; i >= 0 && log[i].kind === 'draw' && log[i].playerId === e.playerId; i--) k++;
+      return you ? t('d_youDrew', k) : t('d_drew', nameOf(e.playerId), k);
+    }
+    if (e.kind === 'pass') return you ? t('d_youPassed') : t('d_passedMsg', nameOf(e.playerId));
+    if (e.kind === 'play') return you ? t('d_youPlayed', tileText(e.tile)) : t('d_played', nameOf(e.playerId), tileText(e.tile));
+    return '';
+  }
+
+  function message() {
+    const s = state();
+    if (s.phase === 'lobby') return [t('waitingHost'), ''];
+    if (s.phase !== 'playing') return ['', ''];
+    if (s.awayEndsIn != null) return [t('d_away', nameOf(s.turn)), ''];
+    if (myTurn()) {
+      const m = me();
+      if (!s.line?.length) return [t('d_youLead'), 'czar'];
+      if (m.plays?.length) return [t('d_yourTurn'), 'czar'];
+      if (m.canDraw) return [t('d_mustDraw'), 'czar'];
+      if (m.canPass) return [t('d_mustPass'), 'czar'];
+      return [t('d_yourTurn'), 'czar'];
+    }
+    if (!s.line?.length) return [t('d_leads', nameOf(s.turn)), ''];
+    return [t('d_turnOf', nameOf(s.turn)), ''];
+  }
+
+  function updateMsg() {
+    const [text, cls] = message();
+    const sub = lastAction();
+    const box = $('#msg', el);
+    const k = `${text}|${cls}|${sub}`;
+    if (box.dataset.k !== k) {
+      box.dataset.k = k;
+      box.innerHTML = `${text ? `<div class="status ${cls}">${esc(text)}</div>` : ''}${sub ? `<small class="d-last">${esc(sub)}</small>` : ''}`;
+    }
+  }
+
+  // The hand's results: who won, how, and every hand's leftover tiles.
+  function updatePanel() {
+    const s = state();
+    const panel = $('#panel', el);
+    let html = '';
+    let k = '';
+    if ((s.phase === 'roundEnd' || s.phase === 'gameOver') && s.results) {
+      const r = s.results;
+      k = `r:${s.round}:${s.phase}:${s.gameWinnerId || ''}`;
+      const title = r.reason === 'domino' ? t('d_domino') : t('d_blockedTitle');
+      const meWon = !!s.me && r.winnerId === s.me.id;
+      const sum = r.reason === 'domino' ? (meWon ? t('d_youDomino') : t('d_dominoBy', nameOf(r.winnerId)))
+        : r.winnerId ? (meWon ? t('d_youBlockedWin') : t('d_blockedWin', nameOf(r.winnerId))) : t('d_blockedTie');
+      const hands = [...r.hands].sort((a, b) => (a.playerId === r.winnerId ? -1 : b.playerId === r.winnerId ? 1 : a.pips - b.pips));
+      html = `<div class="panel d-results ${r.reason}"><h3>${esc(t('d_handOver', s.round))} · ${esc(title)}</h3>
+        <p class="d-res-sum">${esc(sum)}${r.winnerId && r.gained ? ` <b class="d-gain">+${r.gained}</b>` : ''}</p>
+        ${s.phase === 'gameOver' && s.gameWinnerId ? `<p class="d-res-sum d-champ">🏆 ${esc((s.gameWinnerId === s.me?.id ? t('d_youWonGame') : t('d_gameWon', nameOf(s.gameWinnerId))))}</p>` : ''}
+        ${hands.map((x, i) => `<div class="d-res ${x.playerId === r.winnerId ? 'win' : ''}" style="animation-delay:${i * 0.12}s">${avatar(x.name)}
+          <span class="n">${esc(x.name)}${x.playerId === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
+          <span class="d-res-tiles">${x.tiles.length ? x.tiles.map((tl) => tileHTML(tl, 'd-h')).join('') : '<span class="muted">—</span>'}</span>
+          <span class="d-res-pips">${esc(t('d_pips', x.pips))}</span>
+          ${x.playerId === r.winnerId ? `<span class="pts">+${r.gained}</span>` : ''}</div>`).join('')}</div>`;
+    }
+    if (panel.dataset.k !== k) { panel.dataset.k = k; panel.innerHTML = html; }
+  }
+
+  function tapTile(tile) {
+    const s = state();
+    if (!s.me || s.phase !== 'playing') return;
+    if (ui.sel === tile) {
+      // A second tap plays it when there's only one way to.
+      const sides = sidesOf(tile);
+      const one = !s.line?.length || sides.length === 1 || (sides.length === 2 && s.ends?.left === s.ends?.right);
+      if (sides.length && one) { play(tile, sides[0] || 'left'); return; }
+      ui.sel = null;
+    } else ui.sel = tile;
+    vibrate(8);
+    audio.sfx('select');
+    update();
+  }
+
+  function updateHand() {
+    const s = state();
+    const hand = $('#hand', el);
+    const area = $('#handArea', el);
+    if (!s.me || WATCH) { area.classList.add('hidden'); return; }
+    const showHand = s.phase === 'playing' && s.me.hand.length > 0;
+    hand.classList.toggle('hidden', !showHand);
+    if (ui.sel && !s.me.hand.includes(ui.sel)) ui.sel = null;
+    const k = s.me.hand.join(',');
+    if (hand.dataset.k !== k) {
+      // Tiles drawn this hand get a green outline; a new hand deals them all in.
+      const sameHand = ui.handRound === s.round && ui.prevHand;
+      const fresh = sameHand ? s.me.hand.filter((x) => !ui.prevHand.includes(x)) : [];
+      ui.prevHand = [...s.me.hand];
+      ui.handRound = s.round;
+      hand.dataset.k = k;
+      hand.innerHTML = s.me.hand.map((tl, i) => tileHTML(tl, `${sameHand && !fresh.includes(tl) ? '' : 'deal'} ${fresh.includes(tl) ? 'new' : ''}`)
+        .replace('class="d-tile', `style="--d:${sameHand ? 0 : i}" class="d-tile`)).join('');
+      hand.querySelectorAll('.d-tile').forEach((n) => { n.onclick = () => tapTile(n.dataset.tile); });
+    }
+    const mine = myTurn();
+    hand.classList.toggle('myturn', mine);
+    hand.querySelectorAll('.d-tile').forEach((n) => {
+      const ok = mine && sidesOf(n.dataset.tile).length > 0;
+      n.classList.toggle('selected', ui.sel === n.dataset.tile);
+      n.classList.toggle('ok', ok);
+      n.classList.toggle('dim', mine && !ok);
+    });
+
+    const actions = $('#actions', el);
+    const hint = $('#hint', el);
+    let aHtml = '';
+    let aKey = 'none';
+    let hintText = '';
+    if (s.phase === 'playing' && s.me.hand.length) {
+      const m = s.me;
+      if (mine) {
+        const sides = ui.sel ? sidesOf(ui.sel) : [];
+        const L = s.ends?.left;
+        const R = s.ends?.right;
+        aKey = `play:${ui.sel}:${sides.join('')}:${L}:${R}:${m.canDraw}:${m.canPass}:${s.line?.length || 0}:${s.boneyard}:${m.hand.length}:${s.moveNo}`;
+        if (m.canDraw) aHtml = `<button class="btn accent" data-draw>${esc(t('d_draw'))} · ${s.boneyard}</button>`;
+        else if (m.canPass) aHtml = `<button class="btn accent" data-pass>${esc(t('d_pass'))}</button>`;
+        else if (!s.line?.length || (sides.length === 2 && L === R)) aHtml = `<button class="btn ${sides.length ? 'accent' : 'primary'}" data-play="left" ${sides.length ? '' : 'disabled'}>${esc(t('d_play'))}</button>`;
+        else if (sides.length === 2) {
+          aHtml = `<button class="btn accent" data-play="left">← ${esc(t('d_playOn', L))}</button>
+            <button class="btn accent" data-play="right">${esc(t('d_playOn', R))} →</button>`;
+        } else if (sides.length === 1) aHtml = `<button class="btn accent" data-play="${sides[0]}">${esc(t('d_play'))}</button>`;
+        else aHtml = `<button class="btn primary" disabled>${esc(t('d_play'))}</button>`;
+        hintText = !s.line?.length ? t('d_hintLead') : m.plays?.length ? (sides.length === 2 && L !== R ? t('d_hintSide') : t('d_hintPick')) : m.canDraw ? t('d_hintDraw') : t('d_hintPass');
+      } else hintText = t('d_tilesLeft', m.hand.length);
+    } else if (s.phase === 'roundEnd') {
+      const isHost = s.hostId === s.me.id;
+      if (ui.nextRound !== s.round) {
+        ui.nextRound = s.round;
+        ui.nextAt = Date.now() + (s.nextIn || 0);
+        if (isHost && s.nextIn) setTimeout(update, s.nextIn + 50);
+      }
+      const nextOk = Date.now() >= ui.nextAt;
+      const secs = Math.max(0, s.roundEndsIn || 0) / 1000;
+      aKey = `next:${s.round}:${isHost}:${nextOk}`;
+      aHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;flex:1">
+        <div class="timer-bar"><i style="animation-duration:${secs}s"></i></div>
+        ${isHost ? `<button class="btn primary" data-next style="min-width:200px" ${nextOk ? '' : 'disabled'}>${esc(t('d_nextHand'))}</button>` : `<small class="muted">${esc(t('d_nextSoon'))}</small>`}</div>`;
+    }
+    if (hint.textContent !== hintText) hint.textContent = hintText;
+    if (actions.dataset.k !== aKey) {
+      actions.dataset.k = aKey;
+      actions.innerHTML = aHtml;
+      actions.querySelectorAll('[data-play]').forEach((b) => b.addEventListener('click', () => { if (ui.sel) play(ui.sel, b.dataset.play); }));
+      $('[data-draw]', actions)?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; vibrate(10); await act('dom:draw'); });
+      $('[data-pass]', actions)?.addEventListener('click', async (e) => { e.currentTarget.disabled = true; ui.sel = null; await act('dom:pass'); });
+      $('[data-next]', actions)?.addEventListener('click', (e) => { e.currentTarget.disabled = true; act('game:next'); });
+    }
+    area.classList.toggle('hidden', !showHand && !aHtml && !hintText);
+  }
+
+  async function play(tile, side) {
+    const node = $(`#hand [data-tile="${tile}"]`, el);
+    node?.classList.add('fly');
+    vibrate([20, 30, 20]);
+    const res = await act('dom:play', { tile, side: side || 'left' });
+    if (res?.ok) ui.sel = null;
+    else node?.classList.remove('fly');
+    update();
+  }
+
+  function updateTop() {
+    const s = state();
+    $('#round', el).innerHTML = `${esc(t('d_handN', s.round || 1))}<small>${esc(t('d_gameName'))} · ${esc(t('d_targetShort', s.settings.target || 100))}</small>`;
+    const mine = s.players.find((p) => p.id === s.me?.id);
+    const pill = $('#scores', el);
+    const html = mine ? `${avatar(mine.name)}${mine.score} ${esc(t('d_pts'))}` : `🏆 ${esc(t('scores'))}`;
+    if (pill.innerHTML !== html) pill.innerHTML = html;
+  }
+
+  function update() {
+    const s = state();
+    if (!s) return;
+    const pk = `${s.phase}:${s.round}`;
+    if (pk !== ui.phaseKey) { ui.phaseKey = pk; ui.sel = null; }
+    updateTop();
+    updateSeats();
+    $('#table', el).classList.toggle('ended', s.phase === 'roundEnd' || s.phase === 'gameOver');
+    updateBone();
+    updateMsg();
+    updatePanel();
+    updateHand();
+    updateLine();
+  }
+
+  // Re-chunk the snake when the table changes size.
+  const relayout = () => { ui.lineKey = ''; if (state()) updateLine(); };
+  let ro = null;
+  if (typeof ResizeObserver !== 'undefined') {
+    let last = 0;
+    ro = new ResizeObserver(() => { const w = $('#table', el).clientWidth; if (w !== last) { last = w; relayout(); } });
+    ro.observe($('#table', el));
+  } else addEventListener('resize', relayout);
+  return { el, update, destroy: () => { ro?.disconnect(); removeEventListener('resize', relayout); } };
+}

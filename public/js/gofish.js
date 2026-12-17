@@ -12,6 +12,7 @@ const rankOf = (c) => c.slice(0, -1);
 const cardName = (c) => `${rankOf(c)}${SUIT[c.slice(-1)]}`;
 export const id = 'gofish';
 export const minPlayers = 2;
+export const tagline = 'f_tagline';
 export const botEvents = { add: 'fish:addBot', remove: 'fish:removeBot' };
 export const TURN_TIMES = [0, 15, 20, 30, 45, 60];
 export const homeFan = () => `<div class="fan p-fan f-fan">${playingCard('7H')}${playingCard('7S')}${playingCard('7D')}<span class="f-fan-fish">🐟</span></div>`;
