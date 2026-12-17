@@ -340,6 +340,12 @@ export function Table(api) {
     const pts = new Map();
     let last = null; // { x, y, d } of the previous move: midpoint and finger distance
     let moved = 0;
+    let vel = { x: 0, y: 0, t: 0 }; // drag speed (px per ms), for the fling when the finger lifts
+    let fling = 0;
+    let lastTap = { t: 0, x: 0, y: 0 };
+    const stopFling = () => { cancelAnimationFrame(fling); fling = 0; };
+    // iOS Safari: keep its own page zoom out of the board.
+    for (const g of ['gesturestart', 'gesturechange']) v.addEventListener(g, (e) => e.preventDefault());
     const mid = () => {
       const p = [...pts.values()];
       if (p.length === 1) return { x: p[0].x, y: p[0].y, d: 0 };
@@ -349,8 +355,11 @@ export function Table(api) {
     v.addEventListener('pointerdown', (e) => {
       if (!pts.size) moved = 0;
       if (e.target.closest('.d-zoom, .d-map') || !cam.W) return;
+      stopFling();
       pts.set(e.pointerId, local(e));
       last = mid();
+      vel = { x: 0, y: 0, t: performance.now() };
+      ui.dragging = true;
     });
     v.addEventListener('pointermove', (e) => {
       if (!pts.has(e.pointerId)) return;
@@ -365,6 +374,10 @@ export function Table(api) {
       cam.auto = false;
       cam.x += dx;
       cam.y += dy;
+      const now = performance.now();
+      const dt = Math.max(1, now - vel.t);
+      // A smoothed speed: the last few moves count most.
+      vel = { x: vel.x * 0.6 + (dx / dt) * 0.4, y: vel.y * 0.6 + (dy / dt) * 0.4, t: now };
       if (pts.size >= 2 && last.d > 0 && m.d > 0) zoomAt(cam.z * (m.d / last.d), m.x, m.y);
       else clampCam();
       applyCam(false);
@@ -373,9 +386,46 @@ export function Table(api) {
     });
     const up = (e) => {
       if (!pts.has(e.pointerId)) return;
+      const p = pts.get(e.pointerId);
+      const wasPinch = pts.size > 1;
       pts.delete(e.pointerId);
       last = pts.size ? mid() : null;
-      if (!pts.size) v.classList.remove('dragging');
+      if (pts.size) { vel = { x: 0, y: 0, t: performance.now() }; return; }
+      v.classList.remove('dragging');
+      ui.dragging = false;
+      if (e.type !== 'pointerup') return;
+      // Double tap: zoom in there, or back to the whole line when already close.
+      if (moved < 6 && !wasPinch && !e.target.closest('.d-end')) {
+        const now = performance.now();
+        if (now - lastTap.t < 320 && Math.hypot(p.x - lastTap.x, p.y - lastTap.y) < 30) {
+          lastTap.t = 0;
+          if (!cam.auto && cam.z >= 1.2) { cam.auto = true; refit(true); } else { zoomAt(Math.max(1.6, cam.z * 2), p.x, p.y); applyCam(true); }
+          return;
+        }
+        lastTap = { t: now, x: p.x, y: p.y };
+        return;
+      }
+      // Fling: keep sliding after a quick drag, slowing down.
+      if (wasPinch || performance.now() - vel.t > 80 || Math.hypot(vel.x, vel.y) < 0.25) return;
+      let { x: vx, y: vy } = vel;
+      let tPrev = performance.now();
+      const step = (now) => {
+        const dt = Math.min(40, now - tPrev);
+        tPrev = now;
+        cam.x += vx * dt;
+        cam.y += vy * dt;
+        const keepX = cam.x;
+        const keepY = cam.y;
+        clampCam();
+        if (cam.x !== keepX) vx = 0; // hit the edge
+        if (cam.y !== keepY) vy = 0;
+        applyCam(false);
+        const decay = Math.pow(0.994, dt);
+        vx *= decay;
+        vy *= decay;
+        fling = Math.hypot(vx, vy) > 0.02 ? requestAnimationFrame(step) : 0;
+      };
+      fling = requestAnimationFrame(step);
     };
     v.addEventListener('pointerup', up);
     v.addEventListener('pointercancel', up);
@@ -391,7 +441,12 @@ export function Table(api) {
       applyCam(false);
       $('#zoomHint', el).classList.add('gone');
     }, { passive: false });
-    v.addEventListener('dblclick', (e) => { if (!e.target.closest('.d-zoom, .d-end, .d-map')) { cam.auto = true; refit(true); } });
+    // (mouse double clicks: the same as a double tap)
+    v.addEventListener('dblclick', (e) => {
+      if (e.target.closest('.d-zoom, .d-end, .d-map') || lastTap.t === 0) return;
+      const p = local(e);
+      if (!cam.auto && cam.z >= 1.2) { cam.auto = true; refit(true); } else { zoomAt(Math.max(1.6, cam.z * 2), p.x, p.y); applyCam(true); }
+    });
     $('#map', el).addEventListener('click', () => {
       ui.expanded = !ui.expanded;
       cam.auto = true;
@@ -558,8 +613,8 @@ export function Table(api) {
       if (cam.auto || first) { cam.auto = true; fitCam(newest); applyCam(!first); } else {
         const after = anchor ? tileSpot(anchor.n) : null;
         if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
-        reveal(newest);
-        applyCam(true);
+        if (!ui.dragging) reveal(newest); // (never pull the board from under a finger)
+        applyCam(!ui.dragging);
       }
     }
     const sides = ui.sel ? sidesOf(ui.sel) : [];
@@ -595,8 +650,8 @@ export function Table(api) {
       if (cam.auto) { fitCam(newest); applyCam(!first); } else {
         const after = anchor ? tileSpot(anchor.n) : null;
         if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
-        if (newest >= 0) reveal(newest);
-        applyCam(true);
+        if (newest >= 0 && !ui.dragging) reveal(newest);
+        applyCam(!ui.dragging);
       }
     }
     const sides = ui.sel ? sidesOf(ui.sel) : [];
@@ -629,8 +684,8 @@ export function Table(api) {
       if (cam.auto || first) { cam.auto = true; fitCam(newest); applyCam(!first); } else {
         const after = anchor ? tileSpot(anchor.n) : null;
         if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
-        reveal(newest);
-        applyCam(true);
+        if (!ui.dragging) reveal(newest); // (never pull the board from under a finger)
+        applyCam(!ui.dragging);
       }
     }
     const sides = ui.sel ? sidesOf(ui.sel) : [];
