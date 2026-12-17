@@ -463,6 +463,8 @@ const watchRoom = (code) => `watch:${code}`;
 // What a player is doing with their hand (browsing, picking, writing), shown live on the TV.
 // Only the kind of activity and how many cards are picked are sent, never the cards themselves.
 const HAND_ACTIVITY = ['scroll', 'select', 'swap', 'write'];
+// Keep in step with REACTIONS in public/js/fx.js.
+const REACTIONS = ['😂', '🔥', '💀', '👏', '😱', '🤢', '❤️', '🙈'];
 function relayHandActivity(room, playerId, kind, selected) {
   const p = room.players.get(playerId);
   if (games.gameOf(room) !== 'cah' || !room.screens || room.phase !== 'playing' || !p || p.submitted || playerId === room.czarId) return;
@@ -635,6 +637,21 @@ io.on('connection', (socket) => {
   socket.on('game:draft', (d) => {
     const room = rooms.get(socket.data.code);
     if (room && room.players.has(socket.data.playerId) && games.gameOf(room) === 'cah') room.setDraft(socket.data.playerId, d?.cardIds, d?.blanks);
+  });
+  // Emoji reactions: fire-and-forget, sent to the room's players and TV screens as
+  // `game:reaction { playerId, name, emoji }`; at most 6 per 3 seconds per player.
+  let reactTimes = [];
+  socket.on('game:react', (r) => {
+    const room = rooms.get(socket.data.code);
+    const p = room?.players.get(socket.data.playerId);
+    if (!p || !REACTIONS.includes(r?.emoji)) return;
+    const now = Date.now();
+    reactTimes = reactTimes.filter((x) => now - x < 3000);
+    if (reactTimes.length >= 6) return;
+    reactTimes.push(now);
+    const msg = { playerId: p.id, name: p.name, emoji: r.emoji };
+    emitPlayers(room, 'game:reaction', msg);
+    io.to(watchRoom(room.code)).emit('game:reaction', msg);
   });
   handle('game:reveal', ({ submissionId }) => { const { room, pid } = current('cah'); room.reveal(pid, submissionId); });
   handle('game:pick', ({ submissionId }) => { const { room, pid } = current('cah'); room.pickWinner(pid, submissionId); });

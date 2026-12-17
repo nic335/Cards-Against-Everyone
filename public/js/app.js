@@ -1,5 +1,6 @@
 import { t, tErr, getLang, setLang } from './i18n.js';
-import { burst } from './confetti.js';
+import { burst, fireworks } from './confetti.js';
+import * as fx from './fx.js';
 import * as audio from './audio.js';
 import { initCast, castRoom, castStatus, castDevice, onCastChange, toggleCast } from './cast.js';
 import {
@@ -189,12 +190,26 @@ function tickClocks() {
     if (n.innerHTML !== html) n.innerHTML = html;
   });
   // The last 10 seconds tick (faster and higher toward the end), then a buzzer at zero.
+  const urgent = left !== null && left <= 10000 && onTheClock();
+  fx.glow('danger', urgent && left > 0);
   if (left === null || left > 10000) { lastTick = null; return; }
   const sec = Math.ceil(left / 1000);
   const key = `${state?.round}:${state?.phase}:${sec}`;
   if (key === lastTick) return;
   lastTick = key;
   if (sec > 0) audio.sfx('tick', (10 - sec) / 9); else audio.sfx('timeUp');
+  // The last three seconds count down in big numbers for whoever still has to act (and the TV).
+  if (urgent && sec > 0 && sec <= 3) fx.countdown(sec);
+  if (urgent && sec === 0) fx.shake($('#app'));
+}
+// Whether this screen is the one the clock is waiting on: a player who hasn't played, the judge, or the TV.
+function onTheClock() {
+  if (!state) return false;
+  if (WATCH) return true;
+  const meId = state.me?.id;
+  if (state.phase === 'playing') return state.czarId !== meId && !state.me?.submitted;
+  if (state.phase === 'judging') return state.czarId === meId;
+  return false;
 }
 socket.on('state', (s) => {
   // The server usually moves on a moment before this screen's clock reaches zero: buzz anyway.
@@ -268,9 +283,9 @@ let current = null; // { key, el, update }
 const ui = { selected: [], blanks: {}, focusSub: null, peek: null, packs: null, round: 0 };
 const SUSPENSE_MS = 1900;
 const FINAL_HOLD_MS = 3200;
-const fx = { suspenseUntil: 0, finalUntil: 0 };
-const revealReady = () => Date.now() >= fx.suspenseUntil;
-const holdingFinal = () => state?.phase === 'gameOver' && !!state.winner && Date.now() < fx.finalUntil;
+const reveal = { suspenseUntil: 0, finalUntil: 0 };
+const revealReady = () => Date.now() >= reveal.suspenseUntil;
+const holdingFinal = () => state?.phase === 'gameOver' && !!state.winner && Date.now() < reveal.finalUntil;
 const quipFor = (s) => { const q = t('quips'); return q[hashStr(`${s.code}|${s.round}|${s.winner?.name}`) % q.length]; };
 
 function screenKey() {
@@ -300,6 +315,9 @@ function render() {
   }
   current.update?.();
   enhanceScrollers(current.el);
+  document.body.dataset.screen = key;
+  document.body.dataset.phase = state?.phase || '';
+  reactButton(key);
   effects();
   if (!WATCH) castRoom(state?.me ? state.code : null, getLang());
 }
@@ -320,8 +338,8 @@ function sceneMusic() {
 audio.onChange(sceneMusic);
 
 function startSuspense(final) {
-  fx.suspenseUntil = Date.now() + SUSPENSE_MS;
-  fx.finalUntil = final ? fx.suspenseUntil + FINAL_HOLD_MS : 0;
+  reveal.suspenseUntil = Date.now() + SUSPENSE_MS;
+  reveal.finalUntil = final ? reveal.suspenseUntil + FINAL_HOLD_MS : 0;
   audio.duck(SUSPENSE_MS / 1000 + 3, 0.2);
   audio.sfx('drumroll', SUSPENSE_MS / 1000 - 0.05);
   setTimeout(() => {
@@ -331,9 +349,64 @@ function startSuspense(final) {
     burst(final ? 320 : mine || WATCH ? 220 : 90);
     vibrate(mine ? [60, 40, 120] : 40);
     render();
+    celebrate(w, mine, final);
   }, SUSPENSE_MS);
   if (final) setTimeout(() => { burst(260); render(); }, SUSPENSE_MS + FINAL_HOLD_MS);
 }
+
+// The extras on top of the winner's reveal: a spotlight, sparkles on the winning card, emoji rain,
+// a "+1" on your score, win streaks, and fireworks when it wins the game.
+function celebrate(w, mine, final) {
+  if (!w) return;
+  fx.spotlight(2200);
+  const rando = w.playerId === 'rando';
+  setTimeout(() => fx.sparkle($('.sub.winner'), 18), 120);
+  if (rando) fx.rain(['🤖', '😭', '🌧️', '🙃'], 26);
+  else if (mine) {
+    fx.rain(['🏆', '🎉', '⭐', '😂', '👑'], 34);
+    fx.glow('gold', true, 2800);
+    setTimeout(() => fx.floatText($('#scores'), '+1', 'gold'), 350);
+  } else if (WATCH) fx.rain(['🎉', '😂', '🔥', '👏'], 30);
+  const n = rando ? 0 : fx.noteWin(w.playerId, state.round);
+  if (n >= 2) {
+    setTimeout(() => {
+      const text = mine ? t('streakYou', n) : t(n >= 3 ? 'streakHot3' : 'streakHot', w.name, n);
+      fx.banner(`<span class="fx-flame">🔥</span><b>${esc(text)}</b>`, { kind: 'streak', ms: 2200 });
+      audio.sfx('streak', n);
+      if (!fx.calm()) fx.rain(['🔥'], 14 + n * 4, 900);
+    }, 1100);
+  }
+  if (final) fireworks(WATCH ? 10 : 7, 3000, () => audio.sfx('firework'));
+}
+
+// Emoji reactions: a small button on the side opens a tray; everyone in the room (and the TV) sees them float up.
+let reactEl = null;
+function reactButton(key) {
+  const show = !WATCH && !!state?.me && (key === 'lobby' || key === 'game' || key === 'over');
+  if (!show) { reactEl?.classList.add('hidden'); return; }
+  if (!reactEl) {
+    reactEl = h(`<div class="react-dock"><div class="react-tray" role="group" aria-label="${esc(t('reactions'))}">
+      ${fx.REACTIONS.map((e, i) => `<button data-i="${i}" aria-label="${e}">${e}</button>`).join('')}</div>
+      <button class="react-fab" aria-label="${esc(t('reactions'))}" aria-expanded="false">😀</button></div>`);
+    const fab = $('.react-fab', reactEl);
+    fab.onclick = () => { const open = reactEl.classList.toggle('open'); fab.setAttribute('aria-expanded', String(open)); audio.sfx('tap'); };
+    reactEl.querySelectorAll('[data-i]').forEach((b) => {
+      b.onclick = () => {
+        socket.emit('game:react', { emoji: fx.REACTIONS[+b.dataset.i] });
+        vibrate(8);
+        b.classList.remove('sent'); void b.offsetWidth; b.classList.add('sent');
+      };
+    });
+    document.body.appendChild(reactEl);
+  }
+  reactEl.classList.remove('hidden');
+}
+socket.on('game:reaction', ({ name, emoji, playerId } = {}) => {
+  const i = fx.REACTIONS.indexOf(emoji);
+  if (i < 0) return;
+  fx.floatEmoji(emoji, playerId === state?.me?.id ? t('you') : name);
+  audio.sfx('react', i);
+});
 
 function effects() {
   sceneMusic();
@@ -341,7 +414,11 @@ function effects() {
   const p = prevState;
   prevState = state;
   const meId = state.me?.id;
-  if (state.players.length > p.players.length) audio.sfx('pop');
+  if (state.players.length > p.players.length) {
+    audio.sfx('pop');
+    if (state.phase === 'lobby') for (const x of state.players) if (!p.players.some((y) => y.id === x.id) && x.id !== meId) fx.floatEmoji('👋', x.name);
+  }
+  if (state.phase === 'playing' && p.phase !== 'playing' && p.phase !== 'judging' && p.phase !== 'roundEnd') fx.resetStreak();
   if (current?.key === 'library' && p.phase === 'lobby' && state.phase === 'playing') { toast(t('gameStartedLib')); vibrate([30, 40, 30]); }
   if (state.dump && p.dump) {
     if (state.dump.count > p.dump.count) {
@@ -360,9 +437,18 @@ function effects() {
   }
   if (state.phase === 'playing' && state.round !== p.round) {
     audio.sfx('deal');
-    if (state.czarId === meId) { audio.sfx('czar'); vibrate([30, 60, 30]); }
+    audio.sfx('shuffle');
+    const czarName = state.players.find((x) => x.id === state.czarId)?.name || '?';
+    if (state.czarId === meId) {
+      audio.sfx('czarBig'); vibrate([30, 60, 30]);
+      fx.banner(`<span class="fx-crown">${ICONS.crown}</span><b>${esc(t('youAreCzar'))}</b><small>${esc(t('czarWait'))}</small>`, { kind: 'czar', ms: 2000 });
+      fx.glow('czar', true, 2400);
+    } else if (!WATCH) {
+      fx.banner(`<small>${esc(t('roundOf', state.round))}</small><b>${esc(t('czarRound', czarName))}</b>`, { kind: 'round', ms: 1500 });
+    }
   } else if (state.phase === 'playing' && state.submissionCount > p.submissionCount) {
     audio.sfx(WATCH ? 'deal' : 'tap');
+    if (!WATCH) setTimeout(() => fx.sparkle($('#pile'), 6), 300);
   }
   // The judge dropped out: say what happened instead of silently moving on.
   const n = state.notice;
@@ -374,6 +460,7 @@ function effects() {
   }
   if (state.phase === 'judging' && p.phase === 'playing') {
     audio.sfx('submitDone');
+    if (!WATCH) fx.banner(`<b>${esc(t('allIn'))}</b>`, { kind: 'allin', ms: 1200 });
     if (state.czarId === meId) vibrate([40, 40, 40]);
   }
 }
@@ -399,6 +486,8 @@ function soundSheet() {
       <select class="select" id="roomstyle">${styleOptions(state.settings.musicStyle)}</select></div>` : ''}
     <div class="setting"><div class="s-label"><b>${esc(t('sfx'))}</b></div>
       <label class="switch"><input type="checkbox" id="sfx" ${audio.settings.sfx ? 'checked' : ''}><span></span></label></div>
+    <div class="setting"><div class="s-label"><b>${esc(t('fxSetting'))}</b><small>${esc(t('fxSettingDesc'))}</small></div>
+      <label class="switch"><input type="checkbox" id="fxon" ${fx.enabled() ? 'checked' : ''}><span></span></label></div>
     <div class="setting"><div class="s-label"><b>${esc(t('volume'))}</b></div>
       <input type="range" class="range" id="vol" min="0" max="1" step="0.05" value="${audio.settings.volume}"></div>
     <p class="fineprint">${esc(t('musicCredit'))}</p>`, (el) => {
@@ -415,6 +504,7 @@ function soundSheet() {
     el.querySelectorAll('[data-m]').forEach((b) => { b.onclick = () => { audio.unlock(); audio.save({ music: b.dataset.m }); sync(); }; });
     $('#sfx', el).onchange = (e) => { audio.save({ sfx: e.target.checked }); audio.sfx('select'); };
     $('#vol', el).oninput = (e) => audio.save({ volume: +e.target.value });
+    $('#fxon', el).onchange = (e) => { fx.setEnabled(e.target.checked); if (e.target.checked) fx.sparkle(e.target, 10); };
   }).then(() => { offRelabel(); const b = $('#sound'); if (b) b.outerHTML = soundButton(); bindSound(); });
 }
 function bindSound(root = document) { const b = $('#sound', root); if (b) b.onclick = soundSheet; }
@@ -737,6 +827,7 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('czarMode'))}</b><small>${esc(t('czarModeDesc'))}</small></div>
         <select class="select" data-czar-mode ${dis}>${['rotate', 'winner'].map((m) => `<option value="${m}" ${(s.czarMode || 'rotate') === m ? 'selected' : ''}>${esc(t(`czarMode_${m}`))}</option>`).join('')}</select></div>
       <div class="setting"><div class="s-label"><b>${esc(t('playTime'))}</b><small>${esc(t('playTimeDesc'))}</small></div>${cycle('playTime', TURN_TIMES, fmtTurnTime)}</div>
+      ${s.playTime ? `<div class="setting"><div class="s-label"><b>${esc(t('blankTime'))}</b><small>${esc(t('blankTimeDesc'))}</small></div>${cycle('blankTime', [0, 5, 10, 15, 20, 30, 45, 60], (v) => (v ? `+${fmtTurnTime(v)}` : t('off')))}</div>` : ''}
       <div class="setting"><div class="s-label"><b>${esc(t('judgeTime'))}</b><small>${esc(t('judgeTimeDesc'))}</small></div>${cycle('judgeTime', TURN_TIMES, fmtTurnTime)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('dumpTrade'))}</b><small>${esc(t('dumpTradeDesc'))}</small></div>${stepper('dumpTrade', 0, 20, (v) => (v ? t('everyN', v) : t('off')))}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>
@@ -856,6 +947,8 @@ function Game() {
   };
   // Flicking through the hand shows up on the TV as this player's cards shuffling.
   $('#hand', el).addEventListener('scroll', () => { if (!isCzar() && !me()?.submitted) handActivity('scroll'); }, { passive: true });
+  fx.shine($('#hand', el));
+  fx.shine($('#center', el));
   bindSound(el);
   let blackKey = '';
   let centerMode = '';
@@ -1056,6 +1149,8 @@ function Game() {
     ids.forEach((id) => $(`#hand [data-key="${id}"]`, el)?.classList.add('fly'));
     vibrate([20, 30, 20]);
     audio.sfx('play');
+    fx.sparkle($('[data-play]', el), 16);
+    setTimeout(() => audio.sfx('sparkle'), 180);
     const blanks = Object.fromEntries(ids.filter((id) => ui.blanks[id]).map((id) => [id, ui.blanks[id]]));
     const res = await act('game:submit', { cardIds: ids, blanks });
     if (res.ok) { ui.selected = []; } else ids.forEach((id) => $(`#hand [data-key="${id}"]`, el)?.classList.remove('fly'));
@@ -1139,6 +1234,7 @@ function Game() {
     const pill = $('#scores', el);
     pill.innerHTML = `${avatar(mine?.name || '?')}${mine?.score ?? 0} / ${state.settings.scoreToWin}`;
     if (lastScore !== null && mine && mine.score > lastScore) { pill.classList.remove('bump'); void pill.offsetWidth; pill.classList.add('bump'); }
+    pill.classList.toggle('fx-hot', revealReady() && fx.streakOf(me().id) >= 2);
     lastScore = mine?.score ?? 0;
     // Dump & Trade: counts down, then shows the votes (lit up once you voted).
     const d = state.dump;
@@ -1195,6 +1291,27 @@ function showScores() {
 }
 
 // ---------- Game over ----------
+// The podium: 2nd, 1st, 3rd from left to right, the winner with a trophy; scores count up as the steps rise.
+function podiumHTML(sorted) {
+  return [sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">
+      ${[2, 1, 3][i] === 1 ? '<span class="trophy">🏆</span>' : ''}${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block" data-score="${p.score}">${p.score}</div></div>` : '')).join('');
+}
+let podiumShown = '';
+function animatePodium(root, winner) {
+  const delays = { p3: 200, p2: 450, p1: 750 };
+  root.querySelectorAll('.podium .step').forEach((s) => {
+    const cls = ['p1', 'p2', 'p3'].find((c) => s.classList.contains(c));
+    const b = $('.block', s);
+    fx.countUp(b, +b.dataset.score, 900, delays[cls] + 300);
+  });
+  // Fireworks once per finished game, for a human champion.
+  const key = `${state.code}|${state.round}|${state.gameWinnerId}`;
+  if (winner && !winner.isBot && podiumShown !== key) {
+    podiumShown = key;
+    setTimeout(() => fireworks(WATCH ? 9 : 6, 3200, () => audio.sfx('firework')), 900);
+  }
+}
+
 function GameOver() {
   const el = h(`<div class="screen"></div>`);
   function update() {
@@ -1203,8 +1320,7 @@ function GameOver() {
     const winner = state.players.find((p) => p.id === state.gameWinnerId);
     const isHost = state.hostId === state.me?.id;
     const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
-    const podium = [sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">
-      ${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('');
+    const podium = podiumHTML(sorted);
     const k = JSON.stringify([state.gameWinnerId, sorted.map((p) => [p.id, p.score]), isHost, state.history.length]);
     if (el.dataset.k === k) return;
     el.dataset.k = k;
@@ -1221,6 +1337,7 @@ function GameOver() {
       </div>`;
     $('#leave', el).onclick = leaveGame;
     bindSound(el);
+    animatePodium(el, winner);
     $('#again', el)?.addEventListener('click', () => act('game:start'));
     $('#lobby', el)?.addEventListener('click', () => act('game:lobby'));
   }
@@ -2146,6 +2263,7 @@ function Stream() {
         st.innerHTML = k === 'czar' ? ICONS.crown : k === 'done' ? '✓' : k === 'think' ? '<i></i><i></i><i></i>' : '';
       }
       row.classList.toggle('off', !p.connected);
+      row.classList.toggle('fx-hot', revealReady() && fx.streakOf(p.id) >= 2);
     });
     fitSoon();
   }
@@ -2180,10 +2298,10 @@ function Stream() {
       const winner = state.players.find((p) => p.id === state.gameWinnerId);
       const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
       setMain(`over:${state.round}`, `<div class="st-box"><div class="st-over st-fit">
-        <div class="podium">${[sorted[1], sorted[0], sorted[2]].map((p, i) => (p ? `<div class="step p${[2, 1, 3][i]}">${avatar(p.name)}<span class="name">${esc(p.name)}</span><div class="block">${p.score}</div></div>` : '')).join('')}</div>
+        <div class="podium">${podiumHTML(sorted)}</div>
         <p class="champion">${esc(title)}</p>
         <div class="history st-history">${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}</div>
-      </div></div>`);
+      </div></div>`) && animatePodium(el, winner);
       fitSoon();
       return;
     }

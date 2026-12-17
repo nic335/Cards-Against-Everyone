@@ -864,6 +864,31 @@ test('hand activity reaches the TV only, and never from the czar', async () => {
   assert.deepStrictEqual(seen.tv[1], { playerId: player.state.me.id, kind: 'swap', selected: 1 }, 'changing a pick is relayed');
 });
 
+test('emoji reactions reach every player and the TV, only known emoji, rate limited', async () => {
+  const [a, b, tv, outsider] = [client(), client(), client(), client()];
+  const created = await a.call('room:create', { name: 'Ann', lang: 'en' });
+  await b.call('room:join', { code: created.code, name: 'Ben' });
+  assert.ok((await tv.call('room:watch', { code: created.code })).ok);
+  const seen = { a: [], b: [], tv: [], outsider: [] };
+  for (const [k, s] of Object.entries({ a, b, tv, outsider })) s.on('game:reaction', (x) => seen[k].push(x));
+  await until(() => b.state);
+
+  b.emit('game:react', { emoji: '🔥' });
+  await until(() => seen.a.length && seen.b.length && seen.tv.length);
+  assert.deepStrictEqual(seen.a[0], { playerId: b.state.me.id, name: 'Ben', emoji: '🔥' });
+  assert.deepStrictEqual(seen.tv[0], seen.a[0], 'the TV sees reactions too');
+
+  b.emit('game:react', { emoji: '<img src=x>' });
+  outsider.emit('game:react', { emoji: '😂' });
+  await wait(200);
+  assert.strictEqual(seen.a.length, 1, 'unknown emoji and people outside the room are ignored');
+
+  for (let i = 0; i < 10; i++) a.emit('game:react', { emoji: '😂' });
+  await wait(300);
+  assert.strictEqual(seen.b.length, 1 + 6, 'at most 6 reactions per 3 seconds');
+  assert.strictEqual(seen.outsider.length, 0);
+});
+
 test('first-run admin setup: the setup password works once, only to choose the admin password', async () => {
   const outside = { 'content-type': 'application/json', 'cf-connecting-ip': '203.0.113.20' };
   const setup = (body) => fetch(`${URL}/api/admin/setup`, { method: 'POST', headers: outside, body: JSON.stringify(body) });
@@ -1310,6 +1335,42 @@ test('time limits: random cards are played for whoever ran out of time, then a r
   room.syncTurnTimer();
   assert.strictEqual(room.viewFor(a.id).turnEndsIn, null);
   assert.strictEqual(room.timers.turn, undefined);
+  room.destroy();
+});
+
+test('time limits: extra time to play for each blank beyond the first', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  const room = new Room('BLNK', 'en', () => {});
+  const a = room.addPlayer('A');
+  room.addPlayer('B');
+  room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0, playTime: 30, judgeTime: 45, blankTime: 15 });
+  assert.strictEqual(room.settings.blankTime, 15);
+  room.updateSettings(a.id, { ...room.settings, blankTime: 7 }); // not one of the choices: unchanged
+  assert.strictEqual(room.settings.blankTime, 15);
+  room.start(a.id);
+
+  for (const [pick, ms] of [[1, 30000], [2, 45000], [3, 60000]]) {
+    room.black = { ...room.black, pick };
+    room.turnKey = null; // count down again for this prompt
+    room.syncTurnTimer();
+    assert.strictEqual(room.viewFor(a.id).turnEndsIn, ms, `pick ${pick}`);
+  }
+  // The judge's time does not change.
+  for (const p of room.players.values()) {
+    if (p.id !== room.czarId) room.submit(p.id, p.hand.slice(0, room.black.pick).map((x) => x.id));
+  }
+  room.syncTurnTimer();
+  assert.strictEqual(room.phase, 'judging');
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, 45000);
+
+  // Without a time to play, the extra time does nothing.
+  room.settings.playTime = 0;
+  room.newRound();
+  room.black = { ...room.black, pick: 3 };
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, null);
   room.destroy();
 });
 
