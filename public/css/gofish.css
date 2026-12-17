@@ -1,0 +1,246 @@
+/* ---------- Go Fish (public/js/gofish.js) ---------- */
+/* Playing cards (.pc) come from president.css. */
+
+.f-screen { gap: 10px; }
+
+/* Seats: the other players, tappable on your turn to pick who to ask. */
+.f-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 1068px; margin: 8px auto 0; }
+.f-seat {
+  position: relative; display: flex; flex-direction: column; align-items: stretch; gap: 4px; padding: 6px 10px 6px 6px; border-radius: 16px;
+  background: var(--bg2); border: 1px solid var(--line); min-width: 0; color: inherit; text-align: left; font: inherit;
+  transition: box-shadow .3s, transform .3s var(--ease), opacity .3s, background .3s; animation: pop .45s var(--ease) both;
+}
+.f-seat:disabled { cursor: default; opacity: 1; }
+.f-seat-head { display: flex; align-items: center; gap: 8px; }
+.f-seat .avatar { width: 34px; height: 34px; }
+.f-seat-txt { display: flex; flex-direction: column; min-width: 0; }
+.f-seat-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 110px; }
+.f-tag { font-size: 11px; font-weight: 800; color: var(--muted); }
+.f-tag.out { color: var(--accent2); text-transform: uppercase; letter-spacing: .06em; }
+.f-tag.turn { font-size: 13px; animation: fBob 1.2s ease-in-out infinite; width: fit-content; }
+@keyframes fBob { 50% { transform: translateY(-3px) rotate(-10deg); } }
+.f-seat.turn { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(255, 210, 63, .35); transform: translateY(-2px); }
+.f-seat.out { opacity: .5; }
+.f-seat.off { opacity: .4; }
+.f-seat.pickable { border-color: #3a8fd6; background: linear-gradient(160deg, #14283a, var(--bg2)); }
+.f-seat.pickable::after { content: '?'; position: absolute; top: -8px; right: -6px; width: 20px; height: 20px; border-radius: 50%; background: #3a8fd6; color: #fff; font-weight: 900; font-size: 12px; display: grid; place-items: center; }
+.f-seat.target { box-shadow: 0 0 0 3px #4fb3ff, 0 0 26px rgba(79, 179, 255, .45); transform: translateY(-3px) scale(1.03); }
+.f-seat.target::after { content: '✓'; background: #4fb3ff; }
+.f-mini { display: flex; align-items: center; margin-left: auto; padding-left: 4px; }
+.f-mini i { width: 10px; height: 15px; border-radius: 2px; background: #1d5f8a; border: 1.5px solid #fff; margin-left: -6px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.f-mini i:first-child { margin-left: 0; }
+.f-mini b { margin-left: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.f-seat-books { display: flex; flex-wrap: wrap; gap: 3px; }
+.f-seat-books:empty, .f-seat-bubble:empty { display: none; }
+.f-seat-bubble { position: absolute; left: 50%; bottom: calc(100% + 4px); transform: translateX(-50%); z-index: 4; pointer-events: none; }
+.f-bubble {
+  display: block; white-space: nowrap; background: #fff; color: #111; font-weight: 900; font-size: 12.5px; padding: 4px 10px; border-radius: 12px;
+  box-shadow: 0 6px 16px rgba(0, 0, 0, .45); animation: fBubble 2.6s var(--ease) both;
+}
+.f-bubble::after { content: ''; position: absolute; left: 50%; top: 100%; margin-left: -6px; border: 6px solid transparent; border-top-color: #fff; }
+@keyframes fBubble { 0% { transform: scale(.3) translateY(10px); opacity: 0; } 12% { transform: none; opacity: 1; } 80% { opacity: 1; } 100% { opacity: 0; transform: translateY(-6px); } }
+
+/* Books: a little stack of four cards with the rank on top. */
+.f-book {
+  position: relative; display: inline-grid; place-items: center; width: 20px; height: 26px; border-radius: 3px; flex: none;
+  background: linear-gradient(160deg, #fff, #ecebe4); color: #16161a; font-weight: 900; font-size: 11px;
+  box-shadow: 2px -2px 0 -0.5px #d9d8d0, 4px -4px 0 -1px #c5c4bb, 0 2px 4px rgba(0, 0, 0, .4); margin: 4px 4px 0 0;
+}
+.f-book.new { animation: fBook .8s var(--ease) both; }
+@keyframes fBook {
+  0% { transform: translateY(-40px) rotate(-30deg) scale(1.8); opacity: 0; }
+  60% { transform: translateY(2px) rotate(4deg) scale(1); opacity: 1; box-shadow: 0 0 0 3px var(--accent), 0 0 18px rgba(255, 210, 63, .7); }
+}
+
+/* The table: a pond on one side, the last ask in the middle. */
+.f-mid { display: flex; flex-direction: column; gap: 10px; width: 100%; max-width: 1068px; margin: 4px auto 0; }
+.f-table {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 14px; padding: 16px 14px; min-height: 190px; width: 100%;
+  border-radius: 28px; overflow: hidden;
+  background: radial-gradient(ellipse at 30% 40%, #1d6a8a 0%, #134d68 55%, #0b3247 100%);
+  box-shadow: inset 0 0 0 6px #23404f, inset 0 0 0 8px #3f6a7c, inset 0 12px 40px rgba(0, 0, 0, .45), 0 18px 40px rgba(0, 0, 0, .45);
+}
+.f-pond { position: relative; display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; width: 96px; }
+.f-water { position: absolute; left: 50%; top: 38%; width: 130px; height: 70px; transform: translate(-50%, -50%); pointer-events: none; }
+.f-water i { position: absolute; inset: 0; border-radius: 50%; border: 2px solid rgba(180, 230, 255, .35); animation: fRipple 3.2s ease-out infinite; }
+.f-water i + i { animation-delay: 1.6s; }
+@keyframes fRipple { from { transform: scale(.4); opacity: 1; } to { transform: scale(1.2); opacity: 0; } }
+.f-pond-stack { position: relative; width: 56px; height: 78px; }
+.f-pond-stack .pc { --w: 52px; position: absolute; left: 0; top: 0; transform: translate(calc(var(--i) * 1.5px), calc(var(--i) * -1.5px)) rotate(calc((var(--i) - 2) * 4deg)); }
+.pc.back.f-pb, .f-pond-stack .pc.back { background: repeating-linear-gradient(45deg, #1d5f8a 0 6px, #2a77a8 6px 12px); }
+.f-pond-none { display: grid; place-items: center; height: 100%; font-size: 30px; opacity: .6; }
+.f-pond-label { text-align: center; color: #e2f4ff; line-height: 1.1; z-index: 1; }
+.f-pond-label b { display: block; font-size: 20px; font-variant-numeric: tabular-nums; }
+.f-pond-label small { font-size: 11px; font-weight: 800; text-transform: uppercase; letter-spacing: .1em; opacity: .8; }
+.f-scene { flex: 1; min-width: 0; display: grid; place-items: center; color: #fff; text-align: center; }
+.f-wait small { display: block; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; opacity: .8; }
+.f-wait b { font-size: 48px; letter-spacing: .2em; }
+.f-start { display: flex; flex-direction: column; align-items: center; gap: 4px; animation: pop .5s var(--ease) both; }
+.f-start b { font-size: 22px; }
+.f-bigfish { font-size: 46px; animation: fSwim 3s ease-in-out infinite; }
+@keyframes fSwim { 25% { transform: translateX(-10px) rotate(-6deg); } 75% { transform: translateX(10px) scaleX(-1) rotate(-6deg); } }
+.f-ask { display: flex; flex-direction: column; align-items: center; gap: 8px; animation: statusIn .35s var(--ease-out) both; }
+.f-ask-line { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; justify-content: center; font-size: 14px; }
+.f-ask-line .avatar { width: 26px; height: 26px; font-size: 12px; }
+.f-arrow { color: #9fd9ff; font-weight: 900; }
+.f-ask-q { font-weight: 800; font-size: 15px; font-style: italic; color: #d6efff; }
+.f-got { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.f-got b { font-size: 20px; color: var(--accent); text-shadow: 0 2px 10px rgba(0, 0, 0, .5); animation: pop .5s var(--ease) both .3s; }
+.f-cards { display: flex; }
+.f-cards .pc { --w: clamp(42px, 11vw, 64px); margin-left: calc(var(--w) * -.45); animation: fHand .5s var(--ease) both; animation-delay: calc(var(--i) * .09s); }
+.f-cards .pc:first-child { margin-left: 0; }
+@keyframes fHand { from { transform: translateX(-60px) rotate(-25deg) scale(.6); opacity: 0; } }
+.pc.f-rc .pc-mid { font-size: calc(var(--w) * .42); }
+.f-gofish { position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 16px; }
+.f-gofish b { position: relative; z-index: 1; font-size: clamp(26px, 8vw, 40px); font-weight: 900; letter-spacing: -.02em; color: #fff; text-shadow: 0 3px 0 #0b3247, 0 6px 24px rgba(0, 0, 0, .5); animation: fSplash .7s var(--ease) both; }
+.f-fishy { position: relative; z-index: 1; font-size: clamp(28px, 8vw, 42px); animation: fJump 1.1s var(--ease-out) both .15s; }
+.f-ripple { position: absolute; left: 50%; top: 55%; width: 220px; height: 70px; margin: -35px 0 0 -110px; border-radius: 50%; border: 3px solid rgba(180, 230, 255, .7); animation: fSplashRing 1.1s ease-out both; }
+.f-ripple.r2 { animation-delay: .25s; }
+@keyframes fSplash { 0% { transform: scale(.2) rotate(-8deg); opacity: 0; } 55% { transform: scale(1.2) rotate(3deg); opacity: 1; } }
+@keyframes fJump { 0% { transform: translate(-40px, 40px) rotate(40deg); opacity: 0; } 50% { transform: translate(0, -24px) rotate(-20deg); opacity: 1; } 100% { transform: none; } }
+@keyframes fSplashRing { from { transform: scale(.2); opacity: 1; } to { transform: scale(1.3); opacity: 0; } }
+.f-lucky { display: flex; align-items: center; gap: 10px; animation: pop .6s var(--ease) both .5s; }
+.f-lucky .pc { --w: 48px; box-shadow: 0 0 0 3px var(--good), 0 0 22px rgba(61, 220, 151, .6); }
+.f-lucky b { color: var(--good); font-size: 18px; }
+.f-again { font-weight: 900; color: var(--accent); text-transform: uppercase; letter-spacing: .12em; font-size: 12px; animation: pulseDot 1s ease-in-out infinite; }
+
+/* The log: newest first, short. */
+.f-log { background: var(--bg2); border: 1px solid var(--line); border-radius: 16px; padding: 8px 12px; font-size: 13px; }
+.f-log h4 { margin: 0 0 4px; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .1em; }
+.f-line { display: flex; gap: 8px; align-items: baseline; padding: 2px 0; color: var(--muted); line-height: 1.3; }
+.f-line .ic { flex: none; width: 18px; text-align: center; }
+.f-line.newest { color: var(--text); font-weight: 700; animation: statusIn .4s var(--ease-out) both; }
+.f-line.mine span:last-child { color: #9fd9ff; }
+.f-line:nth-child(n + 5) { display: none; } /* phones: the 3 newest */
+.f-msg { display: flex; justify-content: center; min-height: 0; }
+.f-msg .status { margin: 0; }
+
+/* Your hand, grouped by rank: tap a group to pick that rank. */
+.f-hand-area { margin-top: auto; }
+.f-mybooks { display: flex; align-items: center; justify-content: center; gap: 2px; flex-wrap: wrap; margin-bottom: 2px; }
+.f-mybooks:empty { display: none; }
+.f-mybooks small { font-weight: 800; font-size: 11px; color: var(--muted); text-transform: uppercase; letter-spacing: .08em; margin-right: 6px; }
+.f-hand { display: flex; flex-wrap: wrap; justify-content: center; gap: 10px 6px; padding: 18px 8px 10px; }
+.f-group {
+  --w: clamp(48px, 13.5vw, 84px); position: relative; display: flex; padding: 0; border: 0; background: none; color: inherit; border-radius: 10px;
+  transition: transform .22s var(--ease), filter .2s;
+}
+.f-group .pc { --w: inherit; margin-left: calc(var(--w) * -.66); box-shadow: 0 4px 10px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(0, 0, 0, .08); }
+.f-group .pc:first-child { margin-left: 0; }
+.f-group .pc.deal { animation: handDeal .5s var(--ease) both; animation-delay: calc(var(--d) * .05s); }
+.f-group .pc.new { animation: fNew .7s var(--ease) both; }
+.f-group .pc.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--good); pointer-events: none; }
+@keyframes fNew { from { transform: translateY(-50px) scale(1.2); opacity: 0; } }
+.f-n {
+  position: absolute; right: -6px; top: -8px; background: var(--text); color: #111; font-weight: 900; font-size: 12px; min-width: 22px; height: 22px; padding: 0 5px;
+  border-radius: 11px; display: grid; place-items: center; box-shadow: 0 2px 6px rgba(0, 0, 0, .5); z-index: 2;
+}
+.f-group.selected { transform: translateY(-16px); }
+.f-group.selected .pc { box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .55); }
+.f-group.selected .f-n { background: var(--accent); }
+.f-hand.waiting .f-group:not(.selected) { filter: brightness(.8); }
+@media (hover: hover) { .f-group:hover:not(.selected) { transform: translateY(-6px); } }
+
+/* Cards flying from seat to seat (or from the pond). */
+.f-fly { position: fixed; z-index: 86; pointer-events: none; transform: translate(-50%, -50%); animation: fFly .75s var(--ease-out) both; }
+.f-fly .pc { --w: 44px; }
+@keyframes fFly {
+  0% { transform: translate(-50%, -50%) scale(.5) rotate(-20deg); opacity: 0; }
+  15% { opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.9) rotate(10deg); opacity: 0; }
+}
+
+/* Big-moment banners (fx.js) in Go Fish colors. */
+.fx-banner.fx-fish b { color: #7fd0ff; text-shadow: 0 0 40px rgba(79, 179, 255, .55), 0 6px 30px rgba(0, 0, 0, .6); }
+.fx-banner.fx-catch b { color: var(--good); text-shadow: 0 0 40px rgba(61, 220, 151, .5); }
+.fx-banner.fx-book b { color: var(--accent); text-shadow: 0 0 40px rgba(255, 210, 63, .5); }
+.fx-banner.fx-fish small, .fx-banner.fx-catch small, .fx-banner.fx-book small { letter-spacing: .02em; text-transform: none; color: var(--text); }
+
+/* Game over: everyone's books. */
+.f-results { margin-top: 16px; }
+.f-results h3 { margin-bottom: 6px; }
+.f-res { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); animation: dealIn .4s var(--ease) both; }
+.f-res:first-of-type { border-top: 0; }
+.f-res .n { font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.f-res-books { display: flex; flex-wrap: wrap; flex: 1; justify-content: flex-end; }
+.f-res .pts { font-weight: 900; color: var(--good); min-width: 22px; text-align: right; }
+.f-res.win .n::before { content: '🏆 '; }
+.score-row .f-res-books { justify-content: flex-start; }
+.f-over:empty { display: none; }
+.f-over { width: 100%; max-width: 900px; margin: 0 auto; }
+
+/* Home: three 7s and a fish. */
+.fan.f-fan .f-fan-fish { position: absolute; left: 50%; top: 150px; font-size: 54px; transform: translateX(-50%); animation: pop .6s var(--ease) both .6s, float 4s ease-in-out infinite 1.2s; z-index: 3; }
+
+@media (min-width: 900px) {
+  .f-mid { flex-direction: row; align-items: stretch; }
+  .f-table { flex: 1; min-height: 250px; }
+  .f-log { width: 300px; flex: none; }
+  .f-line:nth-child(n + 5) { display: flex; }
+  .f-seat-txt b { max-width: 150px; }
+  .f-group { --w: 88px; }
+  .f-cards .pc { --w: 72px; }
+}
+
+/* Calm mode: no moving extras. */
+body.fx-calm .f-water, body.fx-calm .f-ripple, body.fx-calm .f-fly { display: none; }
+body.fx-calm .f-tag.turn, body.fx-calm .f-bigfish, body.fx-calm .f-fishy, body.fx-calm .f-gofish b, body.fx-calm .f-cards .pc,
+body.fx-calm .f-book.new, body.fx-calm .f-group .pc.new, body.fx-calm .f-again, body.fx-calm .fan.f-fan .f-fan-fish { animation: none; }
+body.fx-calm .f-bubble { animation: fade .3s both; }
+
+/* The TV screen: everything in --u (1% of a 16:9 frame), no hand. */
+.f-tv { --u: min(1vw, 1.78vh); max-width: none; gap: calc(var(--u) * 1.2); padding: calc(var(--u) * 2) calc(var(--u) * 2.4); font-size: calc(var(--u) * 1.6); }
+.f-tv .game-top .round { font-size: calc(var(--u) * 2.2); }
+.f-tv .game-top .round small { font-size: calc(var(--u) * 1.5); }
+.f-tv .score-pill, .f-tv .turn-clock { font-size: calc(var(--u) * 1.8); }
+.f-tv .f-seats { max-width: none; gap: calc(var(--u) * 1.2); margin-top: calc(var(--u) * 3); }
+.f-tv .f-seat { padding: calc(var(--u) * .8) calc(var(--u) * 1.4) calc(var(--u) * .8) calc(var(--u) * .8); border-radius: calc(var(--u) * 2); gap: calc(var(--u) * .5); }
+.f-tv .f-seat .avatar { width: calc(var(--u) * 4.6); height: calc(var(--u) * 4.6); font-size: calc(var(--u) * 2.2); }
+.f-tv .f-seat-txt b { font-size: calc(var(--u) * 2.2); max-width: none; }
+.f-tv .f-tag { font-size: calc(var(--u) * 1.4); }
+.f-tv .f-mini b { font-size: calc(var(--u) * 2.2); margin-left: calc(var(--u) * .8); }
+.f-tv .f-mini i { width: calc(var(--u) * 1.3); height: calc(var(--u) * 1.9); margin-left: calc(var(--u) * -.8); }
+.f-tv .f-book { width: calc(var(--u) * 2.4); height: calc(var(--u) * 3.2); font-size: calc(var(--u) * 1.4); border-radius: calc(var(--u) * .4); margin: calc(var(--u) * .5) calc(var(--u) * .5) 0 0; }
+.f-tv .f-bubble { font-size: calc(var(--u) * 1.8); padding: calc(var(--u) * .5) calc(var(--u) * 1.2); border-radius: calc(var(--u) * 1.4); }
+.f-tv .f-mid { flex-direction: row; max-width: none; flex: 1; min-height: 0; gap: calc(var(--u) * 1.6); }
+.f-tv .f-table { flex: 1; min-height: calc(var(--u) * 30); gap: calc(var(--u) * 3); padding: calc(var(--u) * 2.4); border-radius: calc(var(--u) * 4); }
+.f-tv .f-log { width: calc(var(--u) * 34); flex: none; font-size: calc(var(--u) * 1.6); padding: calc(var(--u) * 1.2) calc(var(--u) * 1.6); border-radius: calc(var(--u) * 2); }
+.f-tv .f-log h4 { font-size: calc(var(--u) * 1.3); }
+.f-tv .f-line { display: flex; }
+.f-tv .f-line .ic { width: calc(var(--u) * 2.4); }
+.f-tv .f-pond { width: calc(var(--u) * 14); gap: calc(var(--u) * .8); }
+.f-tv .f-water { width: calc(var(--u) * 20); height: calc(var(--u) * 11); }
+.f-tv .f-pond-stack { width: calc(var(--u) * 9); height: calc(var(--u) * 12.5); }
+.f-tv .f-pond-stack .pc { --w: calc(var(--u) * 8.4); }
+.f-tv .f-pond-label b { font-size: calc(var(--u) * 3); }
+.f-tv .f-pond-label small { font-size: calc(var(--u) * 1.4); }
+.f-tv .f-wait small { font-size: calc(var(--u) * 1.8); }
+.f-tv .f-wait b { font-size: calc(var(--u) * 9); }
+.f-tv .f-start b { font-size: calc(var(--u) * 3.4); }
+.f-tv .f-bigfish { font-size: calc(var(--u) * 8); }
+.f-tv .f-ask { gap: calc(var(--u) * 1.2); }
+.f-tv .f-ask-line { font-size: calc(var(--u) * 2.2); gap: calc(var(--u) * .8); }
+.f-tv .f-ask-line .avatar { width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); font-size: calc(var(--u) * 1.7); }
+.f-tv .f-ask-q { font-size: calc(var(--u) * 2.4); }
+.f-tv .f-cards .pc { --w: calc(var(--u) * 10); }
+.f-tv .f-got b { font-size: calc(var(--u) * 3.2); }
+.f-tv .f-gofish b { font-size: calc(var(--u) * 6); }
+.f-tv .f-fishy { font-size: calc(var(--u) * 6); }
+.f-tv .f-ripple { width: calc(var(--u) * 34); height: calc(var(--u) * 10); margin: calc(var(--u) * -5) 0 0 calc(var(--u) * -17); }
+.f-tv .f-lucky .pc { --w: calc(var(--u) * 7); }
+.f-tv .f-lucky b { font-size: calc(var(--u) * 2.6); }
+.f-tv .f-again { font-size: calc(var(--u) * 1.6); }
+.f-tv .f-msg .status { font-size: calc(var(--u) * 2.2); padding: calc(var(--u) * .8) calc(var(--u) * 2); }
+.f-tv .f-over { max-width: calc(var(--u) * 110); font-size: calc(var(--u) * 1.8); }
+.f-tv .f-res .avatar { width: calc(var(--u) * 3.6); height: calc(var(--u) * 3.6); font-size: calc(var(--u) * 1.7); }
+.f-tv .f-results h3 { font-size: calc(var(--u) * 2.2); }
+.f-tv .f-over .champion { font-size: calc(var(--u) * 4); }
+.f-host { display: block; font-weight: 800; opacity: .75; margin-bottom: 6px; }
+.f-tv .f-host { font-size: calc(var(--u) * 2.2); margin-bottom: calc(var(--u) * 1.4); }
+.f-tv .f-seat-head { gap: calc(var(--u) * 1); }
+.f-tv .f-over { display: grid; grid-template-columns: 1fr 1fr; align-items: center; gap: calc(var(--u) * 3); max-width: none; flex: 1; }
+.f-tv .f-over .podium { zoom: 1.4; }
+.f-tv .f-over .f-results { margin: 0; }
+.f-tv .f-res { padding: calc(var(--u) * .7) 0; gap: calc(var(--u) * 1.2); }
+.f-tv .f-res .pts { font-size: calc(var(--u) * 2.4); }
