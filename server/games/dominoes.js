@@ -8,6 +8,9 @@
 // Domino: emptying your hand wins the hand and scores the pips left in every other hand. Blocked
 // (everyone passed in a row): the lowest pip total wins and scores the others' pips; a tie for
 // lowest scores nobody. First to settings.target points wins the game.
+// Branching (settings.spinners): 'first' = the first double laid in the main line, 'all' = every
+// double in the main line, opens two more ends (up and down) that grow their own branch. Doubles
+// inside a branch don't branch again.
 const crypto = require('crypto');
 const { BaseRoom, GameError, shuffle, clampInt } = require('./base');
 
@@ -28,14 +31,13 @@ const isDouble = (t) => { const [a, b] = numsOf(t); return a === b; };
 const handPips = (hand) => hand.reduce((n, t) => n + pipsOf(t), 0);
 const sortHand = (hand) => hand.sort((x, y) => { const [a, b] = numsOf(x); const [c, d] = numsOf(y); return a - c || b - d; });
 
-// The sides this tile can go on (ends null = the first tile: anywhere, called 'left').
+const SPINNERS = ['off', 'first', 'all'];
+// The open ends this tile can go on. ends maps an end id ('left', 'right', or a branch like
+// '12u' / '12d') to its open number; null = the first tile: anywhere, called 'left'.
 function fits(tile, ends) {
   if (!ends) return ['left'];
   const [a, b] = numsOf(tile);
-  const sides = [];
-  if (a === ends.left || b === ends.left) sides.push('left');
-  if (a === ends.right || b === ends.right) sides.push('right');
-  return sides;
+  return Object.entries(ends).filter(([, v]) => a === v || b === v).map(([id]) => id);
 }
 const playsFor = (hand, ends) => hand.map((tile) => ({ tile, sides: fits(tile, ends) })).filter((p) => p.sides.length);
 
@@ -69,7 +71,7 @@ class DominoesRoom extends BaseRoom {
 
   get game() { return 'dominoes'; }
   get maxSeats() { return MAX_SEATS; }
-  defaultSettings() { return { target: 100, maxPlayers: MAX_SEATS, mode: 'draw', turnTime: 0 }; }
+  defaultSettings() { return { target: 100, maxPlayers: MAX_SEATS, mode: 'draw', spinners: 'off', turnTime: 0 }; }
   initPlayer(p) { p.hand = []; p.score = 0; }
 
   resetGame() {
@@ -81,6 +83,7 @@ class DominoesRoom extends BaseRoom {
     this.lastWinnerId = null;
     this.line = [];
     this.ends = null;
+    this.arms = [];
     this.boneyard = [];
     this.passes = new Set();
     this.results = null;
@@ -113,6 +116,7 @@ class DominoesRoom extends BaseRoom {
       target: TARGETS.includes(Number(s.target)) ? Number(s.target) : this.settings.target,
       maxPlayers: clampInt(s.maxPlayers, 2, MAX_SEATS, this.settings.maxPlayers),
       mode: ['draw', 'block'].includes(s.mode) ? s.mode : this.settings.mode,
+      spinners: SPINNERS.includes(s.spinners) ? s.spinners : this.settings.spinners,
       turnTime: TURN_TIMES.includes(Number(s.turnTime)) ? Number(s.turnTime) : this.settings.turnTime,
     };
     if (typeof s.lang === 'string' && ['en', 'fr'].includes(s.lang)) this.lang = s.lang;
@@ -148,6 +152,7 @@ class DominoesRoom extends BaseRoom {
     this.boneyard = deck;
     this.line = [];
     this.ends = null;
+    this.arms = [];
     this.passes = new Set();
     this.results = null;
     this.log = [];
@@ -171,12 +176,27 @@ class DominoesRoom extends BaseRoom {
     return this.pl(playerId);
   }
 
-  canDraw(p) { return this.settings.mode === 'draw' && this.boneyard.length > 0 && !playsFor(p.hand, this.ends).length; }
+  // Every open end: the two of the main line and the tips of the branches.
+  openEnds() {
+    if (!this.ends) return null;
+    const ends = { ...this.ends };
+    for (const arm of this.arms) ends[arm.id] = arm.v;
+    return ends;
+  }
+
+  canDraw(p) { return this.settings.mode === 'draw' && this.boneyard.length > 0 && !playsFor(p.hand, this.openEnds()).length; }
+
+  // A double just laid in the main line: does it open two branches?
+  maybeSpin(entry) {
+    const rule = this.settings.spinners;
+    if (entry.a !== entry.b || rule === 'off' || (rule === 'first' && this.arms.length)) return;
+    for (const dir of ['up', 'down']) this.arms.push({ id: `${entry.n}${dir[0]}`, at: entry.n, dir, v: entry.a, tiles: [] });
+  }
 
   play(playerId, tile, side) {
     const p = this.requireTurn(playerId);
     if (typeof tile !== 'string' || !TILE_SET.has(tile) || !p.hand.includes(tile)) throw new GameError('tile_not_in_hand');
-    const sides = fits(tile, this.ends);
+    const sides = fits(tile, this.openEnds());
     if (!sides.length) throw new GameError('doesnt_fit');
     if (!this.ends) side = 'left';
     else if (!sides.includes(side)) {
@@ -186,16 +206,25 @@ class DominoesRoom extends BaseRoom {
     const [x, y] = numsOf(tile);
     this.moveNo += 1;
     const entry = { t: tile, by: playerId, n: this.moveNo };
-    if (!this.ends) { entry.a = x; entry.b = y; this.line.push(entry); this.ends = { left: x, right: y }; } else if (side === 'left') {
+    const arm = this.arms.find((m) => m.id === side);
+    if (!this.ends) { entry.a = x; entry.b = y; this.line.push(entry); this.ends = { left: x, right: y }; this.maybeSpin(entry); } else if (arm) {
+      // a = the number facing the double, b = the new tip.
+      const outer = x === arm.v ? y : x;
+      entry.a = arm.v; entry.b = outer;
+      arm.tiles.push(entry);
+      arm.v = outer;
+    } else if (side === 'left') {
       const outer = x === this.ends.left ? y : x;
       entry.a = outer; entry.b = this.ends.left;
       this.line.unshift(entry);
       this.ends = { ...this.ends, left: outer };
+      this.maybeSpin(entry);
     } else {
       const outer = x === this.ends.right ? y : x;
       entry.a = this.ends.right; entry.b = outer;
       this.line.push(entry);
       this.ends = { ...this.ends, right: outer };
+      this.maybeSpin(entry);
     }
     p.hand = p.hand.filter((t) => t !== tile);
     this.passes = new Set();
@@ -208,7 +237,7 @@ class DominoesRoom extends BaseRoom {
   draw(playerId) {
     const p = this.requireTurn(playerId);
     if (this.settings.mode !== 'draw' || !this.boneyard.length) throw new GameError('boneyard_empty');
-    if (playsFor(p.hand, this.ends).length) throw new GameError('has_play');
+    if (playsFor(p.hand, this.openEnds()).length) throw new GameError('has_play');
     p.hand.push(this.boneyard.pop());
     sortHand(p.hand);
     this.moveNo += 1;
@@ -218,7 +247,7 @@ class DominoesRoom extends BaseRoom {
 
   pass(playerId) {
     const p = this.requireTurn(playerId);
-    if (playsFor(p.hand, this.ends).length) throw new GameError('has_play');
+    if (playsFor(p.hand, this.openEnds()).length) throw new GameError('has_play');
     if (this.canDraw(p)) throw new GameError('must_draw');
     this.passes.add(playerId);
     this.moveNo += 1;
@@ -319,7 +348,7 @@ class DominoesRoom extends BaseRoom {
     if (this.phase !== 'playing' || this.turn !== playerId || !p) return;
     // Draws as many tiles as it takes, then plays or passes.
     for (let guard = 0; guard < 30; guard++) {
-      const move = botMove(p.hand, this.ends, { canDraw: this.canDraw(p) });
+      const move = botMove(p.hand, this.openEnds(), { canDraw: this.canDraw(p) });
       if (move.draw) { this.draw(playerId); continue; }
       if (move.pass) this.pass(playerId);
       else this.play(playerId, move.tile, move.side);
@@ -334,7 +363,7 @@ class DominoesRoom extends BaseRoom {
     if (this.phase === 'playing' && this.turn) {
       const p = this.pl(this.turn);
       const human = p && !p.isBot && !p.sim;
-      if (this.settings.turnTime) { key = `t:${this.round}:${this.turn}:${this.line.length}:${this.passes.size}`; ms = this.settings.turnTime * 1000; } else if (human && !p.connected) { key = `a:${this.moveNo}`; ms = AWAY_MS; }
+      if (this.settings.turnTime) { key = `t:${this.round}:${this.turn}:${this.line.length + this.arms.reduce((n, m) => n + m.tiles.length, 0)}:${this.passes.size}`; ms = this.settings.turnTime * 1000; } else if (human && !p.connected) { key = `a:${this.moveNo}`; ms = AWAY_MS; }
     }
     if (key === this.turnKey) return;
     clearTimeout(this.timers.turn);
@@ -389,7 +418,7 @@ class DominoesRoom extends BaseRoom {
   viewFor(playerId) {
     const me = this.players.get(playerId);
     const myTurn = !!me && this.phase === 'playing' && this.turn === me.id;
-    const plays = myTurn ? playsFor(me.hand, this.ends) : [];
+    const plays = myTurn ? playsFor(me.hand, this.openEnds()) : [];
     const canDraw = myTurn && !plays.length && this.canDraw(me);
     return {
       game: this.game,
@@ -406,6 +435,7 @@ class DominoesRoom extends BaseRoom {
       leadId: this.leadId,
       line: this.line,
       ends: this.ends,
+      arms: this.arms,
       boneyard: this.boneyard.length,
       moveNo: this.moveNo,
       log: this.log.slice(-12),
@@ -426,4 +456,4 @@ class DominoesRoom extends BaseRoom {
   }
 }
 
-module.exports = { DominoesRoom, TILES, pipsOf, fits, playsFor, botMove, handPips, isDouble, TARGETS };
+module.exports = { DominoesRoom, SPINNERS, TILES, pipsOf, fits, playsFor, botMove, handPips, isDouble, TARGETS };

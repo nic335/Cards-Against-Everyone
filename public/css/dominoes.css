@@ -92,6 +92,12 @@
 .d-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .d-world.smooth { transition: transform .45s var(--ease); }
 .d-row { display: flex; align-items: center; gap: calc(var(--s) * .08); height: calc(var(--s) * 2.2); padding: 0 calc(var(--s) * .3); width: max-content; }
+.d-board { position: relative; width: max-content; }
+/* A branch off a double: a column of tiles going up or down from it, its open end at the tip. */
+.d-arm { position: absolute; display: flex; align-items: center; gap: calc(var(--s) * .08); transform: translateX(-50%); }
+.d-arm { flex-direction: column; }
+.d-end.d-end-v { width: calc(var(--s) * 1.6); height: var(--s); }
+.d-arm .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
 .d-row .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
 @keyframes dDrop {
   0% { transform: translateY(-50px) scale(1.5) rotate(-10deg); opacity: 0; filter: drop-shadow(0 20px 12px rgba(0, 0, 0, .5)); }

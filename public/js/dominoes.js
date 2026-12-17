@@ -58,6 +58,7 @@ export function settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime }) { // e
   return `<div class="setting"><div class="s-label"><b>${esc(t('d_target'))}</b><small>${esc(t('d_targetDesc'))}</small></div>${cycle('target', TARGETS, (v) => `${v || 100} ${t('d_pts')}`)}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('maxPlayers'))}</b></div>${stepper('maxPlayers', 2, 4)}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('d_mode'))}</b><small>${esc(t('d_modeDesc'))}</small></div>${cycle('mode', ['draw', 'block'], (v) => t(`d_mode_${v || 'draw'}`))}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('d_spinners'))}</b><small>${esc(t('d_spinnersDesc'))}</small></div>${cycle('spinners', ['off', 'first', 'all'], (v) => t(`d_spinners_${v || 'off'}`))}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('d_turnTime'))}</b><small>${esc(t('d_turnTimeDesc'))}</small></div>${cycle('turnTime', TURN_TIMES, fmtTurnTime)}</div>`;
 }
 
@@ -154,6 +155,10 @@ export function Table(api) {
   const nameOf = (id) => state().players.find((p) => p.id === id)?.name || '?';
   const myTurn = () => state().phase === 'playing' && !!me() && state().turn === me().id;
   const sidesOf = (tile) => (myTurn() ? me().plays?.find((x) => x.tile === tile)?.sides || [] : []);
+  // The open number at an end ('left', 'right' or a branch tip like '12u').
+  const endVal = (side) => { const s = state(); return side === 'left' ? s.ends?.left : side === 'right' ? s.ends?.right : (s.arms || []).find((m) => m.id === side)?.v; };
+  // One end per open number: playing on two ends that show the same number is the same move for the hand.
+  const choicesOf = (tile) => { const seen = new Set(); return sidesOf(tile).filter((x) => { const v = endVal(x); if (seen.has(v)) return false; seen.add(v); return true; }); };
 
   $('#leave', el)?.addEventListener('click', leaveGame);
   $('#scores', el).onclick = standings;
@@ -231,7 +236,10 @@ export function Table(api) {
   function tileSpot(n) {
     const node = n == null ? null : world().querySelector(`[data-n="${n}"]`);
     if (!node) return null;
-    return { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
+    let x = node.offsetWidth / 2;
+    let y = node.offsetHeight / 2;
+    for (let n = node; n && n !== world(); n = n.offsetParent) { x += n.offsetLeft; y += n.offsetTop; }
+    return { x, y };
   }
   function fitCam(focusN) {
     const v = view();
@@ -369,25 +377,47 @@ export function Table(api) {
       return;
     }
     const size = WATCH ? Math.round(Math.min(innerWidth, innerHeight) * 0.075) : innerWidth >= 900 ? 44 : 38;
-    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${size}`;
+    const placed = [...line, ...(s.arms || []).flatMap((m) => m.tiles)];
+    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${(s.arms || []).map((m) => `${m.id}:${m.tiles.length}`).join(',')}|${size}`;
     if (ui.lineKey !== k) {
       const first = !cam.W;
       ui.lineKey = k;
-      const newest = line.reduce((m, e) => Math.max(m, e.n), -1);
+      const newest = placed.reduce((m, e) => Math.max(m, e.n), -1);
       const drop = newest > ui.shownN ? newest : null;
       ui.shownN = newest;
       ui.focusN = newest;
       // Keep the view on the same tiles when one is added on the left (the row grows that way).
-      const anchor = line.find((e) => e.n !== newest);
+      const anchor = placed.find((e) => e.n !== newest);
       const before = anchor ? tileSpot(anchor.n) : null;
       const tiles = line.map((e) => tileHTML(`${e.a}-${e.b}`, `${e.a === e.b ? '' : 'd-h'} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`)).join('');
-      box.innerHTML = `<div class="d-row" style="--s:${size}px"><button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>${tiles}<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button></div>`;
+      // Branches off doubles: a column of tiles up or down from the double, its open end at the tip.
+      const gap = size * 0.08;
+      const armLen = (m) => m.tiles.reduce((h, e) => h + (e.a === e.b ? size : 2 * size) + gap, 0) + size * 1.6 + gap;
+      const arms = s.arms || [];
+      const padUp = Math.max(0, ...arms.filter((m) => m.dir === 'up').map(armLen));
+      const padDown = Math.max(0, ...arms.filter((m) => m.dir === 'down').map(armLen));
+      const cols = arms.map((m) => {
+        const up = m.dir === 'up';
+        const end = `<button class="d-end d-end-v" data-side="${m.id}" aria-label="${esc(t('d_playOn', m.v))}"></button>`;
+        const cells = (up ? [...m.tiles].reverse() : m.tiles).map((e) => tileHTML(up ? `${e.b}-${e.a}` : `${e.a}-${e.b}`, `${e.a === e.b ? 'd-h' : ''} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`)).join('');
+        return `<div class="d-arm ${up ? 'up' : 'down'}" data-at="${m.at}" style="--s:${size}px">${up ? `${end}${cells}` : `${cells}${end}`}</div>`;
+      }).join('');
+      box.innerHTML = `<div class="d-board" style="padding:${padUp}px 0 ${padDown}px"><div class="d-row" style="--s:${size}px"><button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>${tiles}<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button></div>${cols}</div>`;
+      // Each column sits on its double (the row is laid out first).
+      box.querySelectorAll('.d-arm').forEach((col) => {
+        const dbl = box.querySelector(`.d-row [data-n="${col.dataset.at}"]`);
+        if (!dbl) return;
+        // (the board is the double's offsetParent: these are board coordinates)
+        col.style.left = `${dbl.offsetLeft + dbl.offsetWidth / 2}px`;
+        if (col.classList.contains('up')) col.style.bottom = `${box.firstElementChild.offsetHeight - dbl.offsetTop + gap}px`;
+        else col.style.top = `${dbl.offsetTop + dbl.offsetHeight + gap}px`;
+      });
       box.querySelectorAll('.d-end').forEach((b) => { b.onclick = () => { if (ui.sel && b.classList.contains('on')) play(ui.sel, b.dataset.side); }; });
       cam.W = box.firstElementChild.offsetWidth;
       cam.H = box.firstElementChild.offsetHeight;
       if (cam.auto || first) { cam.auto = true; fitCam(newest); applyCam(!first); } else {
         const after = anchor ? tileSpot(anchor.n) : null;
-        if (before && after) cam.x -= (after.x - before.x) * cam.z;
+        if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
         reveal(newest);
         applyCam(true);
       }
@@ -471,9 +501,8 @@ export function Table(api) {
     if (!s.me || s.phase !== 'playing') return;
     if (ui.sel === tile) {
       // A second tap plays it when there's only one way to.
-      const sides = sidesOf(tile);
-      const one = !s.line?.length || sides.length === 1 || (sides.length === 2 && s.ends?.left === s.ends?.right);
-      if (sides.length && one) { play(tile, sides[0] || 'left'); return; }
+      const sides = choicesOf(tile);
+      if (sides.length && (!s.line?.length || sides.length === 1)) { play(tile, sides[0] || 'left'); return; }
       ui.sel = null;
     } else ui.sel = tile;
     vibrate(8);
@@ -518,19 +547,17 @@ export function Table(api) {
     if (s.phase === 'playing' && s.me.hand.length) {
       const m = s.me;
       if (mine) {
-        const sides = ui.sel ? sidesOf(ui.sel) : [];
-        const L = s.ends?.left;
-        const R = s.ends?.right;
-        aKey = `play:${ui.sel}:${sides.join('')}:${L}:${R}:${m.canDraw}:${m.canPass}:${s.line?.length || 0}:${s.boneyard}:${m.hand.length}:${s.moveNo}`;
+        const sides = ui.sel ? choicesOf(ui.sel) : [];
+        aKey = `play:${ui.sel}:${sides.map((x) => `${x}=${endVal(x)}`).join(',')}:${m.canDraw}:${m.canPass}:${s.line?.length || 0}:${s.boneyard}:${m.hand.length}:${s.moveNo}`;
         if (m.canDraw) aHtml = `<button class="btn accent" data-draw>${esc(t('d_draw'))} · ${s.boneyard}</button>`;
         else if (m.canPass) aHtml = `<button class="btn accent" data-pass>${esc(t('d_pass'))}</button>`;
-        else if (!s.line?.length || (sides.length === 2 && L === R)) aHtml = `<button class="btn ${sides.length ? 'accent' : 'primary'}" data-play="left" ${sides.length ? '' : 'disabled'}>${esc(t('d_play'))}</button>`;
-        else if (sides.length === 2) {
-          aHtml = `<button class="btn accent" data-play="left">← ${esc(t('d_playOn', L))}</button>
-            <button class="btn accent" data-play="right">${esc(t('d_playOn', R))} →</button>`;
+        else if (!s.line?.length) aHtml = `<button class="btn ${sides.length ? 'accent' : 'primary'}" data-play="left" ${sides.length ? '' : 'disabled'}>${esc(t('d_play'))}</button>`;
+        else if (sides.length >= 2) {
+          const arrow = { left: '← ', right: '' };
+          aHtml = sides.map((x) => `<button class="btn accent" data-play="${x}">${arrow[x] ?? (x.endsWith('u') ? '↑ ' : '↓ ')}${esc(t('d_playOn', endVal(x)))}${x === 'right' ? ' →' : ''}</button>`).join('');
         } else if (sides.length === 1) aHtml = `<button class="btn accent" data-play="${sides[0]}">${esc(t('d_play'))}</button>`;
         else aHtml = `<button class="btn primary" disabled>${esc(t('d_play'))}</button>`;
-        hintText = !s.line?.length ? t('d_hintLead') : m.plays?.length ? (sides.length === 2 && L !== R ? t('d_hintSide') : t('d_hintPick')) : m.canDraw ? t('d_hintDraw') : t('d_hintPass');
+        hintText = !s.line?.length ? t('d_hintLead') : m.plays?.length ? (sides.length >= 2 ? t('d_hintSide') : t('d_hintPick')) : m.canDraw ? t('d_hintDraw') : t('d_hintPass');
       } else hintText = t('d_tilesLeft', m.hand.length);
     } else if (s.phase === 'roundEnd') {
       const isHost = s.hostId === s.me.id;

@@ -22,7 +22,7 @@ function room(n, settings = {}) {
 const pl = (r, id) => r.players.get(id);
 const hands = (r) => [...r.players.values()].flatMap((p) => p.hand || []);
 const isDouble = (t) => { const [a, b] = t.split('-'); return a === b; };
-const lineTiles = (r) => r.line.map((x) => x.t);
+const lineTiles = (r) => [...r.line, ...(r.arms || []).flatMap((m) => m.tiles)].map((x) => x.t);
 // Every tile is somewhere (a hand, the boneyard or the line), once.
 function assertConserved(r) {
   const all = [...hands(r), ...r.boneyard, ...lineTiles(r)];
@@ -81,6 +81,52 @@ test('tiles, pips and where a tile fits', () => {
   assert.deepStrictEqual(fits('4-4', { left: 4, right: 4 }), ['left', 'right'], 'both ends show a 4: the tile goes where the player puts it');
   assert.deepStrictEqual(fits('2-4', { left: 4, right: 4 }), ['left', 'right']);
   assert.deepStrictEqual(fits('0-1', { left: 2, right: 6 }), []);
+});
+
+test('branching off doubles: setting, branch ends, plays on a branch, bots finish games', () => {
+  assert.deepStrictEqual(fits('4-6', { left: 1, right: 2, '5u': 4 }), ['5u'], 'a branch tip is an end like the others');
+  // A hand set up by hand: P1 leads 5-5, which opens up/down branches with 'all'.
+  const { r, ids } = room(2, { mode: 'block', spinners: 'all' });
+  r.start(ids[0]);
+  pl(r, ids[0]).hand = ['5-5', '0-1', '0-2'];
+  pl(r, ids[1]).hand = ['3-5', '1-5', '2-3'];
+  r.turn = ids[0];
+  r.play(ids[0], '5-5', 'left');
+  assert.deepStrictEqual(r.arms.map((m) => [m.id, m.dir, m.v]), [[`${r.line[0].n}u`, 'up', 5], [`${r.line[0].n}d`, 'down', 5]]);
+  const up = r.arms[0].id;
+  const v = r.viewFor(ids[1]);
+  assert.deepStrictEqual(v.me.plays.find((x) => x.tile === '3-5').sides, ['left', 'right', up, r.arms[1].id]);
+  r.play(ids[1], '3-5', up);
+  assert.strictEqual(r.arms[0].v, 3, 'the branch tip moved');
+  assert.deepStrictEqual(r.arms[0].tiles.map((e) => [e.a, e.b]), [[5, 3]], 'a faces the double');
+  assert.deepStrictEqual(r.ends, { left: 5, right: 5 }, 'the main line did not change');
+  assert.strictEqual(r.line.length, 1);
+  // 'off' (the default) never branches; 'first' branches only once.
+  assert.strictEqual(new DominoesRoom('X', 'en', () => {}).settings.spinners, 'off');
+  for (const sp of ['off', 'first', 'all']) {
+    for (let g = 0; g < 6; g++) {
+      const { r: q, ids: qi } = room(3, { spinners: sp, target: 60 });
+      q.start(qi[0]);
+      let guard = 0;
+      while (q.phase !== 'gameOver') {
+        if (q.phase === 'roundEnd') { q.minReveal = 0; q.roundEndedAt = 0; q.next(qi[0]); continue; }
+        q.autoMove(q.turn);
+        assertConserved(q);
+        if (sp === 'off') assert.strictEqual(q.arms.length, 0);
+        if (sp === 'first') assert.ok(q.arms.length <= 2);
+        for (const m of q.arms) {
+          const d = q.line.find((e) => e.n === m.at);
+          assert.ok(d && d.a === d.b, 'branches grow from a double in the main line');
+          let at = d.a;
+          for (const e of m.tiles) { assert.strictEqual(e.a, at); at = e.b; }
+          assert.strictEqual(at, m.v);
+        }
+        assert.ok(++guard < 5000, 'game ends');
+      }
+      q.destroy();
+    }
+  }
+  r.destroy();
 });
 
 test('bots: play a tile that fits, draw or pass when nothing does', () => {
