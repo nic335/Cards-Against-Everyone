@@ -271,3 +271,19 @@
 .d-marker { font-style: normal; }
 .d-train .d-end { height: calc(var(--s) * 1.6); }
 .d-tv .d-tag { font-size: calc(var(--s) * .36); }
+/* Phones: the felt is the whole screen and the board takes all the room left between the seats
+   and the hand (the framed table stays on bigger screens and on the TV). */
+@media (max-width: 699px) {
+  .d-screen:not(.d-tv) {
+    background: radial-gradient(ellipse at 50% 35%, #1f6b46 0%, #14513a 55%, #0d3826 100%);
+    min-height: 100dvh; gap: 6px;
+  }
+  .d-screen:not(.d-tv) .d-table {
+    flex: 1 1 auto; margin: 0 -16px; width: auto; max-width: none; border-radius: 0; box-shadow: none; background: none;
+    padding: 6px 0 8px; justify-content: flex-start;
+  }
+  .d-screen:not(.d-tv) .d-table.has-bone { padding-top: 34px; }
+  .d-screen:not(.d-tv) .d-view { flex: 1 1 auto; height: auto; min-height: 220px; border-radius: 0; }
+  .d-screen:not(.d-tv) .d-hand-area { background: linear-gradient(rgba(13, 56, 38, 0), rgba(9, 38, 26, .96) 22%); }
+  .d-screen:not(.d-tv) .d-seat { background: rgba(0, 0, 0, .28); border-color: rgba(255, 255, 255, .12); }
+}
