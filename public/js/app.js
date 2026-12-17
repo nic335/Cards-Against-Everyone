@@ -827,6 +827,7 @@ function Lobby() {
       <div class="setting"><div class="s-label"><b>${esc(t('czarMode'))}</b><small>${esc(t('czarModeDesc'))}</small></div>
         <select class="select" data-czar-mode ${dis}>${['rotate', 'winner'].map((m) => `<option value="${m}" ${(s.czarMode || 'rotate') === m ? 'selected' : ''}>${esc(t(`czarMode_${m}`))}</option>`).join('')}</select></div>
       <div class="setting"><div class="s-label"><b>${esc(t('playTime'))}</b><small>${esc(t('playTimeDesc'))}</small></div>${cycle('playTime', TURN_TIMES, fmtTurnTime)}</div>
+      ${s.playTime ? `<div class="setting"><div class="s-label"><b>${esc(t('blankTime'))}</b><small>${esc(t('blankTimeDesc'))}</small></div>${cycle('blankTime', [0, 5, 10, 15, 20, 30, 45, 60], (v) => (v ? `+${fmtTurnTime(v)}` : t('off')))}</div>` : ''}
       <div class="setting"><div class="s-label"><b>${esc(t('judgeTime'))}</b><small>${esc(t('judgeTimeDesc'))}</small></div>${cycle('judgeTime', TURN_TIMES, fmtTurnTime)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('dumpTrade'))}</b><small>${esc(t('dumpTradeDesc'))}</small></div>${stepper('dumpTrade', 0, 20, (v) => (v ? t('everyN', v) : t('off')))}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>

@@ -1338,6 +1338,42 @@ test('time limits: random cards are played for whoever ran out of time, then a r
   room.destroy();
 });
 
+test('time limits: extra time to play for each blank beyond the first', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  const room = new Room('BLNK', 'en', () => {});
+  const a = room.addPlayer('A');
+  room.addPlayer('B');
+  room.addPlayer('C');
+  room.updateSettings(a.id, { ...room.settings, packs: ['en-base'], blanks: 0, playTime: 30, judgeTime: 45, blankTime: 15 });
+  assert.strictEqual(room.settings.blankTime, 15);
+  room.updateSettings(a.id, { ...room.settings, blankTime: 7 }); // not one of the choices: unchanged
+  assert.strictEqual(room.settings.blankTime, 15);
+  room.start(a.id);
+
+  for (const [pick, ms] of [[1, 30000], [2, 45000], [3, 60000]]) {
+    room.black = { ...room.black, pick };
+    room.turnKey = null; // count down again for this prompt
+    room.syncTurnTimer();
+    assert.strictEqual(room.viewFor(a.id).turnEndsIn, ms, `pick ${pick}`);
+  }
+  // The judge's time does not change.
+  for (const p of room.players.values()) {
+    if (p.id !== room.czarId) room.submit(p.id, p.hand.slice(0, room.black.pick).map((x) => x.id));
+  }
+  room.syncTurnTimer();
+  assert.strictEqual(room.phase, 'judging');
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, 45000);
+
+  // Without a time to play, the extra time does nothing.
+  room.settings.playTime = 0;
+  room.newRound();
+  room.black = { ...room.black, pick: 3 };
+  room.syncTurnTimer();
+  assert.strictEqual(room.viewFor(a.id).turnEndsIn, null);
+  room.destroy();
+});
+
 test('winner screen: "Next round" waits for the reveal, then the next round shows who won', () => {
   const { Room } = require('../server/game');
   const room = new Room('MINR', 'en', () => {});

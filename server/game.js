@@ -22,6 +22,9 @@ const CZAR_GRACE = Number(process.env.CZAR_GRACE_MS ?? 45000);
 // Time limits a room can pick, in seconds (0 = no limit): settings.playTime for playing cards,
 // settings.judgeTime for the czar to pick a winner. See syncTurnTimer().
 const TURN_TIMES = [0, 30, 45, 60, 90, 120, 180, 300];
+// Extra seconds to play for each blank of the prompt beyond the first (settings.blankTime, 0 = none):
+// a "pick 2" card gives playTime + blankTime, a "pick 3" one playTime + 2 × blankTime.
+const BLANK_TIMES = [0, 5, 10, 15, 20, 30, 45, 60];
 // How long a player who dropped out (closed the app, lost signal) keeps their lobby seat and,
 // for the host, the host role, before the room moves on without them.
 const RECONNECT_GRACE = 120000;
@@ -87,6 +90,7 @@ class Room {
       maxPlayers: 10,
       playTime: 0, // seconds players have to play their cards (0 = no limit)
       judgeTime: 0, // seconds the czar has to pick a winner (0 = no limit)
+      blankTime: 0, // extra seconds to play for each blank beyond the first (only with playTime)
       public: false, // listed under "Open games" on the home screen
     };
     this.library = new RoomLibrary(this, GameError);
@@ -321,6 +325,7 @@ class Room {
       musicStyle: MUSIC_STYLES.includes(s.musicStyle) ? s.musicStyle : this.settings.musicStyle,
       playTime: TURN_TIMES.includes(Number(s.playTime)) ? Number(s.playTime) : this.settings.playTime,
       judgeTime: TURN_TIMES.includes(Number(s.judgeTime)) ? Number(s.judgeTime) : this.settings.judgeTime,
+      blankTime: BLANK_TIMES.includes(Number(s.blankTime)) ? Number(s.blankTime) : this.settings.blankTime,
       public: this.settings.public, // changed with setPublic, at any time
     };
     if (!this.settings.cardEditing) for (const pid of [...this.library.presence.keys()]) this.library.leave(pid);
@@ -772,7 +777,9 @@ class Room {
   // and drops it once the room left that phase or round. Each phase of each round gets one countdown.
   syncTurnTimer() {
     this.syncCzarWait();
-    const secs = this.phase === 'playing' ? this.settings.playTime : this.phase === 'judging' ? this.settings.judgeTime : 0;
+    const extra = (Math.max(1, (this.black && this.black.pick) || 1) - 1) * (this.settings.blankTime || 0);
+    const secs = this.phase === 'playing' ? (this.settings.playTime ? this.settings.playTime + extra : 0)
+      : this.phase === 'judging' ? this.settings.judgeTime : 0;
     const key = secs ? `${this.phase}:${this.round}` : null;
     if (key === this.turnKey) return;
     clearTimeout(this.timers.turn);
