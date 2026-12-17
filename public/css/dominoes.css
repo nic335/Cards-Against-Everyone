@@ -187,6 +187,7 @@
 /* Your hand: standing tiles, wrapping onto a second row when you've drawn a lot. */
 .d-hand-area { margin-top: auto; }
 .d-hand { --s: clamp(28px, 8.6vw, 44px); display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding: 20px 8px 8px; width: 100%; box-sizing: border-box; }
+.d-hand.big { --s: clamp(22px, 6.2vw, 36px); gap: 6px; }
 .d-hand .d-tile { cursor: pointer; transition: transform .22s var(--ease), filter .2s, box-shadow .2s; }
 .d-hand .d-tile.deal { animation: handDeal .5s var(--ease) both; animation-delay: calc(var(--d) * .05s); }
 .d-hand .d-tile.selected { transform: translateY(-16px); box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .55); }
@@ -224,3 +225,19 @@
 .d-tv .d-res-tiles { --s: 2.4vmin; }
 .d-tv .d-results h3 { font-size: 3vmin; }
 .d-tv .d-res-sum { font-size: 2.4vmin; }
+
+/* Double-nine and double-twelve pips: 10 to 12 use a 3x4 grid. */
+.d-half.d-half12 { grid-template: repeat(4, 1fr) / repeat(3, 1fr); padding: calc(var(--s, 32px) * .1); }
+.d-half.d-half12 i { width: calc(var(--s, 32px) * .16); height: calc(var(--s, 32px) * .16); }
+
+/* Chicken Foot: every tile and open end sits at its own spot, turned along its branch (dominoes-chicken.js). */
+.cf-board { position: relative; }
+.cf-at { position: absolute; display: flex; align-items: center; justify-content: center; transform-origin: 50% 50%; }
+.cf-at.cf-tip { z-index: 1; }
+.cf-at .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
+.cf-at .d-end { width: 100%; height: 100%; }
+.cf-at .d-end.owed { visibility: visible; border-color: var(--good); background: rgba(61, 220, 151, .14); }
+.cf-at .d-end.owed:not(.on) { opacity: .55; }
+.cf-center { box-shadow: 0 0 0 3px rgba(255, 210, 63, .55), 0 6px 18px rgba(0, 0, 0, .45); }
+.d-results .cf-pen { color: var(--bad, #ff6b6b); }
+.d-results .cf-pen-how { font-size: 12.5px; margin: 8px 0 0; }

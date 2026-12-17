@@ -939,7 +939,7 @@ function Lobby() {
     if (isPres) {
       box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3><div class="settings-grid">
         ${tg.settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime })}${common}</div></div>
-        <div class="packs-panel p-rules-col">${tg.rulesHTML()}</div>`;
+        <div class="packs-panel p-rules-col">${tg.rulesHTML({ settings: s })}</div>`;
     } else box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
       <div class="settings-grid">
       <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>

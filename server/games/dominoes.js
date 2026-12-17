@@ -13,13 +13,14 @@
 // inside a branch don't branch again.
 // Other ways to play (settings.variant) live in ./dominoes-modes/: each is a module of functions
 // that take the room (newRound, play, draw, pass, autoMove, onPlayerLeft, view...). 'classic' is
-// this file's own rules. Mexican Train: ./dominoes-modes/train.js.
+// this file's own rules. Mexican Train: ./dominoes-modes/train.js;
+// Chicken Foot: ./dominoes-modes/chicken.js.
 const crypto = require('crypto');
 const { BaseRoom, GameError, shuffle, clampInt } = require('./base');
 
-const MAX_SEATS = 8; // Mexican Train seats 8; the classic game 4
+const MAX_SEATS = 8; // Mexican Train and Chicken Foot seat 8; the classic game 4
 const CLASSIC_SEATS = 4;
-const MODES = { train: require('./dominoes-modes/train') };
+const MODES = { train: require('./dominoes-modes/train'), chicken: require('./dominoes-modes/chicken') };
 const VARIANTS = ['classic', ...Object.keys(MODES)];
 const HAND = 7;
 const TARGETS = [50, 100, 150, 200, 250];
@@ -103,6 +104,7 @@ class DominoesRoom extends BaseRoom {
     this.moveNo = 0;
     this.gameWinnerId = null;
     this.train = null;
+    this.cf = null;
     for (const p of this.players.values()) this.initPlayer(p);
   }
 
