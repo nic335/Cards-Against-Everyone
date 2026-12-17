@@ -317,8 +317,8 @@ test('sockets: Mexican Train against 3 bots, from create to game over', async ()
   const host = client();
   assert.ok((await host.call('room:create', { name: 'Nic', lang: 'en', game: 'dominoes' })).ok);
   await until(() => host.state?.game === 'dominoes');
-  assert.ok((await host.call('settings:update', { variant: 'train', rounds: 2 })).ok);
-  await until(() => host.state.settings.variant === 'train' && host.state.settings.maxPlayers === 8);
+  assert.ok((await host.call('settings:update', { variant: 'train', rounds: 4 })).ok);
+  await until(() => host.state.settings.variant === 'train' && host.state.settings.maxPlayers === 8 && host.state.settings.rounds === 4);
   for (let i = 0; i < 3; i++) assert.ok((await host.call('dom:addBot')).ok);
   assert.ok((await host.call('dev:auth', { key: '' })).ok);
   assert.ok((await host.call('dev:speed', { speed: 'fast' })).ok);
@@ -328,9 +328,9 @@ test('sockets: Mexican Train against 3 bots, from create to game over', async ()
   assert.strictEqual(host.state.me.hand.length, 15, '4 players: 15 tiles each');
   const engines = new Set();
   let myMoves = 0;
-  const end = Date.now() + 120000;
+  const end = Date.now() + 150000;
   while (host.state.phase !== 'gameOver') {
-    if (Date.now() > end) throw new Error('game never ended');
+    if (Date.now() > end) { const s = host.state; console.log(JSON.stringify({ phase: s.phase, round: s.round, turn: s.turn, me: s.me.id, plays: s.me.plays, cd: s.me.canDraw, cp: s.me.canPass, bone: s.boneyard, log: s.log.slice(-4), tr: s.train && s.train.trains.map((x) => [x.id.slice(0, 4), x.v, x.open, x.tiles.length]), dbl: s.train?.doubleOpen })); throw new Error('game never ended'); }
     const st = host.state;
     if (st.train) engines.add(st.train.engine);
     if (st.phase === 'playing' && st.turn === st.me.id) {
@@ -346,8 +346,8 @@ test('sockets: Mexican Train against 3 bots, from create to game over', async ()
     } else await until(() => host.state !== st, 3000).catch(() => {});
   }
   assert.ok(myMoves > 0);
-  assert.deepStrictEqual([...engines].sort((x, y) => y - x), [12, 11]);
-  assert.strictEqual(host.state.round, 2);
+  assert.deepStrictEqual([...engines].sort((x, y) => y - x), [12, 11, 10, 9]);
+  assert.strictEqual(host.state.round, 4);
   const low = Math.min(...host.state.players.map((p) => p.score));
   assert.strictEqual(host.state.players.find((p) => p.id === host.state.gameWinnerId).score, low);
 });
