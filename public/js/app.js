@@ -2,6 +2,7 @@ import { t, tErr, getLang, setLang } from './i18n.js';
 import { burst, fireworks } from './confetti.js';
 import * as fx from './fx.js';
 import * as pres from './president.js';
+import * as fish from './gofish.js';
 import * as lastcard from './lastcard.js';
 import * as dom from './dominoes.js';
 import * as audio from './audio.js';
@@ -66,12 +67,13 @@ function setUrl(mut) {
 const GAMES = [
   { id: 'cah', icon: '🃏' },
   { id: 'president', icon: '👑' },
+  { id: 'gofish', icon: '🐟' },
   { id: 'lastcard', icon: '🌈' },
   { id: 'dominoes', icon: '<i class="d-ico"></i>' },
 ];
 const gameOf = (s) => s?.game || 'cah';
 // The card table games (everything but Cards Against Humanity): each one's screen module.
-const TABLE_GAMES = { president: pres, lastcard, dominoes: dom };
+const TABLE_GAMES = { president: pres, lastcard, dominoes: dom, gofish: fish };
 const tableGame = (s) => TABLE_GAMES[gameOf(s)] || null;
 const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
 const homeGame = {
@@ -236,6 +238,7 @@ function onTheClock() {
     if (state.phase === 'playing') return state.turn === meId;
     return state.phase === 'swapping' && state.me?.swap?.role === 'high' && !state.me.swap.done;
   }
+  if (gameOf(state) === 'gofish') return state.phase === 'playing' && state.turn === meId;
   if (state.phase === 'playing') return state.czarId !== meId && !state.me?.submitted;
   if (state.phase === 'judging') return state.czarId === meId;
   return false;
@@ -334,6 +337,7 @@ const screens = {
   'pgame-president': () => pres.Table(presApi), 'lobby-president': Lobby,
   'pgame-lastcard': () => lastcard.Table(presApi), 'lobby-lastcard': Lobby,
   'pgame-dominoes': () => dom.Table(presApi), 'lobby-dominoes': Lobby,
+  'pgame-gofish': () => fish.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-gofish': Lobby,
 };
 
 function render() {
@@ -1405,17 +1409,20 @@ function GameOver() {
     const sorted = [...state.players].sort((a, b) => b.score - a.score);
     const winner = state.players.find((p) => p.id === state.gameWinnerId);
     const isHost = state.hostId === state.me?.id;
-    const title = !winner ? t('gameAborted') : winner.isBot && gameOf(state) === 'cah' ? t('randoWon') : t('champion', winner.name);
+    const isFish = gameOf(state) === 'gofish';
+    const title = (isFish && fish.overTitle(state)) || (!winner ? t('gameAborted') : winner.isBot && gameOf(state) === 'cah' ? t('randoWon') : t('champion', winner.name));
     const podium = podiumHTML(sorted);
-    const k = JSON.stringify([state.gameWinnerId, sorted.map((p) => [p.id, p.score]), isHost, state.history.length]);
+    const history = state.history || [];
+    const k = JSON.stringify([state.gameWinnerId, sorted.map((p) => [p.id, p.score]), isHost, history.length, getLang()]);
     if (el.dataset.k === k) return;
     el.dataset.k = k;
     el.innerHTML = `
       <div class="topbar"><button class="icon-btn" id="leave">${ICONS.leave}</button><h2>${esc(t('gameOver'))}</h2>${soundButton()}</div>
       <div class="podium">${podium}</div>
       <p class="champion">${esc(title)}</p>
-      ${state.history.length ? `<div class="panel" style="margin-top:18px"><h3>${esc(t('bestMoments'))}</h3><div class="history">
-        ${state.history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}
+      ${isFish ? fish.overHTML(state) : ''}
+      ${history.length ? `<div class="panel" style="margin-top:18px"><h3>${esc(t('bestMoments'))}</h3><div class="history">
+        ${history.map((hh) => cardHTML({ type: 'black', text: hh.black.text, answers: hh.cards, inner: `${blackHTML(hh.black.text, hh.cards)}<small>— ${esc(hh.name)}</small>` })).join('')}
       </div><a class="btn small ghost block" href="/hall.html" target="_blank" rel="noopener" style="margin-top:6px;text-decoration:none">🏆 ${esc(t('hallGameOverLink'))} ↗</a></div>` : ''}
       <div class="lobby-actions">
         ${isHost ? `<button class="btn accent block" id="again">${esc(t('playAgain'))}</button><button class="btn block" id="lobby">${esc(t('backToLobby'))}</button>`
