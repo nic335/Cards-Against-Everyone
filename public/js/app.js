@@ -1,6 +1,7 @@
 import { t, tErr, getLang, setLang } from './i18n.js';
 import { burst, fireworks } from './confetti.js';
 import * as fx from './fx.js';
+import * as pres from './president.js';
 import * as audio from './audio.js';
 import { initCast, castRoom, castStatus, castDevice, onCastChange, toggleCast } from './cast.js';
 import {
@@ -55,6 +56,21 @@ function setUrl(mut) {
   ['name', 'create', 'join', 'bots', 'mute'].forEach((k) => u.searchParams.delete(k));
   history.replaceState(null, '', u);
 }
+
+// ---------- games ----------
+// The games a room can play (see server/games/index.js). The home screen's switch picks the one
+// "Create a game" makes; the host can change a room's game from the lobby. To add one: a server
+// room class, a screen module like president.js, an entry here and its strings in i18n.js.
+const GAMES = [
+  { id: 'cah', icon: '🃏' },
+  { id: 'president', icon: '👑' },
+];
+const gameOf = (s) => s?.game || 'cah';
+const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
+const homeGame = {
+  get: () => (GAMES.some((g) => g.id === localStorage.getItem('cae.game')) ? localStorage.getItem('cae.game') : 'cah'),
+  set: (id) => localStorage.setItem('cae.game', id),
+};
 
 // ---------- socket ----------
 // A Chromecast gets a watch-only pass for its room (?st=) from the phone that cast it.
@@ -139,7 +155,7 @@ async function autoJoin() {
   if (!name) return;
   store.name = name;
   let res = null;
-  if (params.get('create')) res = await act('room:create', { name, lang: getLang() });
+  if (params.get('create')) res = await act('room:create', { name, lang: getLang(), game: params.get('game') || homeGame.get() });
   else if (params.get('join')) res = await act('room:join', { name, code: params.get('join') });
   if (!res?.ok) return;
   onJoined(res);
@@ -194,9 +210,10 @@ function tickClocks() {
   fx.glow('danger', urgent && left > 0);
   if (left === null || left > 10000) { lastTick = null; return; }
   const sec = Math.ceil(left / 1000);
-  const key = `${state?.round}:${state?.phase}:${sec}`;
+  const key = `${state?.round}:${state?.phase}:${state?.moveNo ?? ''}:${sec}`;
   if (key === lastTick) return;
   lastTick = key;
+  if (gameOf(state) === 'president' && !urgent) return; // a clock on every move: only tick for whoever has to play
   if (sec > 0) audio.sfx('tick', (10 - sec) / 9); else audio.sfx('timeUp');
   // The last three seconds count down in big numbers for whoever still has to act (and the TV).
   if (urgent && sec > 0 && sec <= 3) fx.countdown(sec);
@@ -207,6 +224,10 @@ function onTheClock() {
   if (!state) return false;
   if (WATCH) return true;
   const meId = state.me?.id;
+  if (gameOf(state) === 'president') {
+    if (state.phase === 'playing') return state.turn === meId;
+    return state.phase === 'swapping' && state.me?.swap?.role === 'high' && !state.me.swap.done;
+  }
   if (state.phase === 'playing') return state.czarId !== meId && !state.me?.submitted;
   if (state.phase === 'judging') return state.czarId === meId;
   return false;
@@ -290,16 +311,20 @@ const quipFor = (s) => { const q = t('quips'); return q[hashStr(`${s.code}|${s.r
 
 function screenKey() {
   if (locked) return 'lock';
-  if (WATCH) return 'stream';
+  if (WATCH) return gameOf(state) === 'president' ? 'pgame' : 'stream';
   if (location.hash === '#/workshop') return 'workshop';
   if (!state) return 'home';
   if (location.hash === '#/library' && libOn()) return 'library';
-  if (state.phase === 'lobby') return 'lobby';
+  if (state.phase === 'lobby') return gameOf(state) === 'president' ? 'lobby-p' : 'lobby'; // a new game: a new lobby
   if (state.phase === 'gameOver' && !holdingFinal()) return 'over';
-  return 'game';
+  return gameOf(state) === 'president' ? 'pgame' : 'game';
 }
 
-const screens = { lock: Lock, home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library };
+const presApi = { getState: () => state, act, leaveGame: () => leaveGame(), soundButton: (id) => soundButton(id), bindSound: (r) => bindSound(r), WATCH };
+const screens = {
+  lock: Lock, home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library,
+  pgame: () => pres.Table(presApi), 'lobby-p': Lobby,
+};
 
 function render() {
   // Start the drumroll before drawing, so the first frame with a winner still hides it.
@@ -382,7 +407,7 @@ function celebrate(w, mine, final) {
 // Emoji reactions: a small button on the side opens a tray; everyone in the room (and the TV) sees them float up.
 let reactEl = null;
 function reactButton(key) {
-  const show = !WATCH && !!state?.me && (key === 'lobby' || key === 'game' || key === 'over');
+  const show = !WATCH && !!state?.me && (key === 'lobby' || key === 'lobby-p' || key === 'game' || key === 'pgame' || key === 'over');
   if (!show) { reactEl?.classList.add('hidden'); return; }
   if (!reactEl) {
     reactEl = h(`<div class="react-dock"><div class="react-tray" role="group" aria-label="${esc(t('reactions'))}">
@@ -418,6 +443,8 @@ function effects() {
     audio.sfx('pop');
     if (state.phase === 'lobby') for (const x of state.players) if (!p.players.some((y) => y.id === x.id) && x.id !== meId) fx.floatEmoji('👋', x.name);
   }
+  if (gameOf(state) !== gameOf(p)) { toast(t('gameSwitched', t(`game_${gameOf(state)}`))); audio.sfx('shuffle'); return; }
+  if (gameOf(state) === 'president') { pres.effects(state, p, { WATCH }); return; }
   if (state.phase === 'playing' && p.phase !== 'playing' && p.phase !== 'judging' && p.phase !== 'roundEnd') fx.resetStreak();
   if (current?.key === 'library' && p.phase === 'lobby' && state.phase === 'playing') { toast(t('gameStartedLib')); vibrate([30, 40, 30]); }
   if (state.dump && p.dump) {
@@ -560,19 +587,26 @@ function devSheet() {
 function Home() {
   const fr = getLang() === 'fr';
   const words = t('appName').split(' ');
+  const game = homeGame.get();
+  const fan = game === 'president'
+    ? `<div class="fan p-fan">${pres.playingCard('2H')}${pres.playingCard('AS')}${pres.playingCard('3C')}</div>`
+    : `<div class="fan">
+      ${cardHTML({ type: 'white', text: fr ? 'Une raclette à 3 h du matin.' : 'A disappointing birthday party.' })}
+      ${cardHTML({ type: 'black', text: fr ? 'Ce soir, entre amis : _.' : 'What ruins friendships faster than _?' })}
+      ${cardHTML({ type: 'white', text: fr ? 'Ce jeu de cartes.' : 'This card game.' })}
+    </div>`;
   const el = h(`<div class="screen home">
     <div class="row">
       ${soundButton()}
       <div class="spacer"></div>
       <div class="lang-toggle"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
     </div>
-    <div class="fan">
-      ${cardHTML({ type: 'white', text: fr ? 'Une raclette à 3 h du matin.' : 'A disappointing birthday party.' })}
-      ${cardHTML({ type: 'black', text: fr ? 'Ce soir, entre amis : _.' : 'What ruins friendships faster than _?' })}
-      ${cardHTML({ type: 'white', text: fr ? 'Ce jeu de cartes.' : 'This card game.' })}
-    </div>
+    ${fan}
     <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
-    <p class="tagline">${esc(t('tagline'))}</p>
+    <p class="tagline">${esc(game === 'president' ? t('p_tagline') : t('tagline'))}</p>
+    <div class="game-switch" role="group" aria-label="${esc(t('gameSwitch'))}">
+      ${GAMES.map((g) => `<button data-game="${g.id}" class="${g.id === game ? 'on' : ''}"><span class="gs-ic">${g.icon}</span>${esc(t(`game_${g.id}`))}</button>`).join('')}
+    </div>
     ${bumped ? `<div class="panel bumped">
       <b>${esc(t('openElsewhere'))}</b><small class="muted">${esc(t('openElsewhereDesc', bumped.code))}</small>
       <button class="btn accent block" id="playHere">${esc(t('playHere'))}</button>
@@ -601,6 +635,9 @@ function Home() {
     b.classList.toggle('on', b.dataset.lang === getLang());
     b.onclick = () => { setLang(b.dataset.lang); current = null; render(); };
   });
+  el.querySelectorAll('[data-game]').forEach((b) => {
+    b.onclick = () => { if (b.dataset.game === game) return; homeGame.set(b.dataset.game); audio.sfx('select'); current = null; render(); };
+  });
   const nameIn = $('#name', el);
   const codeIn = $('#code', el);
   const getName = () => {
@@ -613,7 +650,7 @@ function Home() {
     const name = getName(); if (!name) return;
     const btn = e.currentTarget;
     btn.disabled = true;
-    const res = await act('room:create', { name, lang: getLang() });
+    const res = await act('room:create', { name, lang: getLang(), game });
     btn.disabled = false;
     if (res.ok) onJoined(res);
   };
@@ -639,8 +676,8 @@ function Home() {
     if (!res.rooms.length) { og.innerHTML = `<p class="muted og-empty">${esc(t('noOpenGames'))}</p>`; return; }
     og.innerHTML = res.rooms.map((r) => `<div class="og-row">
         ${avatar(r.host || '?')}
-        <div class="grow"><b>${esc(t('gameOf', r.host || '?'))}</b>
-          <small>${esc(t('seats', r.players, r.max))} · ${esc(r.phase === 'lobby' ? t('openInLobby') : t('openPlaying', r.round))} · ${esc(r.lang.toUpperCase())}</small></div>
+        <div class="grow"><b><span class="og-game" title="${esc(t(`game_${r.game || 'cah'}`))}">${gameIcon(r.game || 'cah')}</span>${esc(t('gameOf', r.host || '?'))}</b>
+          <small>${esc(t(`game_${r.game || 'cah'}`))} · ${esc(t('seats', r.players, r.max))} · ${esc(r.phase === 'lobby' ? t('openInLobby') : t('openPlaying', r.round))} · ${esc(r.lang.toUpperCase())}</small></div>
         <button class="btn small accent" data-join="${esc(r.code)}">${esc(t('joinGame'))}</button>
       </div>`).join('');
     og.querySelectorAll('[data-join]').forEach((b) => {
@@ -730,12 +767,13 @@ function bindKicks(container) {
 }
 
 function Lobby() {
-  const el = h(`<div class="screen lobby">
+  const isPres = gameOf(state) === 'president';
+  const el = h(`<div class="screen lobby ${isPres ? 'p-lobby' : ''}">
     <div class="topbar">
       <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
-      <h2>${esc(t('lobby'))}</h2>
+      <h2>${esc(t('lobby'))} · ${esc(t(`game_${gameOf(state)}`))}</h2>
       ${soundButton()}
-      <button class="btn small" id="add">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('addCard'))}</button>
+      ${isPres ? '' : `<button class="btn small" id="add">${ICONS.plus.replace('<svg', '<svg width="16" height="16"')} ${esc(t('addCard'))}</button>`}
     </div>
     <div class="lobby-cols"><div class="lobby-side">
     <div class="room-code-wrap">
@@ -744,7 +782,8 @@ function Lobby() {
       <button class="btn small accent" id="share">${ICONS.share.replace('<svg', '<svg width="16" height="16"')} ${esc(t('shareInvite'))}</button>
     </div>
     <div class="stack">
-      <div class="panel"><h3>${esc(t('players'))} <span id="pcount"></span></h3><div class="player-list" id="players"></div></div>
+      <div class="panel"><h3>${esc(t('gameSwitch'))}</h3><div class="game-switch" id="gameSw"></div><small class="muted" id="gameSwHint" style="display:block;margin-top:8px;font-size:12.5px"></small></div>
+      <div class="panel"><h3>${esc(t('players'))} <span id="pcount"></span></h3><div class="player-list" id="players"></div><div class="p-bots" id="bots"></div></div>
       <div class="panel stream-panel hidden" id="libPanel">
         <div class="row">
           <div class="stream-icon">${ICONS.library}</div>
@@ -782,7 +821,7 @@ function Lobby() {
   const offCast = onCastChange(syncCast);
   $('#leave', el).onclick = leaveGame;
   $('#share', el).onclick = share;
-  $('#add', el).onclick = () => { location.hash = '#/workshop'; };
+  $('#add', el)?.addEventListener('click', () => { location.hash = '#/workshop'; });
   $('#openLib', el).onclick = () => { location.hash = '#/library'; };
   let lastSettingsKey = '';
   loadPacks(true).then(() => { lastSettingsKey = ''; update(); });
@@ -816,7 +855,15 @@ function Lobby() {
     // Redrawn on every change: keep each column where the player had scrolled it.
     const scrolled = [...box.querySelectorAll('.settings-panel, .packs-body')].map((n) => n.scrollTop);
     // Two panels: settings and card packs, each its own column on a wide screen.
-    box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
+    const common = `<div class="setting"><div class="s-label"><b>${esc(t('publicGame'))}</b><small>${esc(t('publicGameDesc'))}</small></div>
+        <label class="switch"><input type="checkbox" ${dis} data-public ${s.public ? 'checked' : ''}><span></span></label></div>
+      <div class="setting"><div class="s-label"><b>${esc(t('roomMusic'))}</b><small>${esc(t('roomMusicDesc'))}</small></div>
+        <select class="select" data-music ${dis}>${styleOptions(s.musicStyle)}</select></div>`;
+    if (isPres) {
+      box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3><div class="settings-grid">
+        ${pres.settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime })}${common}</div></div>
+        <div class="packs-panel p-rules-col">${pres.rulesHTML()}</div>`;
+    } else box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
       <div class="settings-grid">
       <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>
       <div class="setting"><div class="s-label"><b>${esc(t('handSize'))}</b></div>${stepper('handSize', 5, 12)}</div>
@@ -858,14 +905,14 @@ function Lobby() {
     box.querySelectorAll('[data-switch]').forEach((i) => { i.onchange = () => send({ [i.dataset.switch]: i.checked }); });
     $('[data-public]', box).onchange = (e) => act('room:public', { on: e.target.checked });
     // Pulls new cards into the list (and their counts), e.g. cards just added to a pack in the Workshop.
-    $('[data-refresh-packs]', box).onclick = async (e) => {
+    $('[data-refresh-packs]', box)?.addEventListener('click', async (e) => {
       e.currentTarget.disabled = true;
       await loadPacks(true);
       lastSettingsKey = '';
       update();
       toast(t('packsReloaded'));
-    };
-    $('[data-czar-mode]', box).onchange = (e) => send({ czarMode: e.target.value });
+    });
+    $('[data-czar-mode]', box)?.addEventListener('change', (e) => send({ czarMode: e.target.value }));
     $('[data-music]', box).onchange = (e) => { audio.unlock(); send({ musicStyle: e.target.value }); };
     box.querySelectorAll('[data-pack]').forEach((b) => {
       b.onclick = () => {
@@ -883,6 +930,33 @@ function Lobby() {
     keyed(list, state.players, (p) => `${p.id}:${p.connected}:${p.id === state.hostId}:${isHost}`, (p) => h(playerChip(p, { kick: isHost })));
     bindKicks(list);
     $('#pcount', el).textContent = `· ${state.players.length}`;
+    // Which game this room plays; the host can switch it (everyone stays in the room).
+    const gsw = $('#gameSw', el);
+    const gKey = `${gameOf(state)}:${isHost}:${getLang()}`;
+    if (gsw.dataset.k !== gKey) {
+      gsw.dataset.k = gKey;
+      gsw.innerHTML = GAMES.map((g) => `<button data-game="${g.id}" class="${g.id === gameOf(state) ? 'on' : ''}" ${isHost ? '' : 'disabled'}><span class="gs-ic">${g.icon}</span>${esc(t(`game_${g.id}`))}</button>`).join('');
+      gsw.querySelectorAll('[data-game]').forEach((b) => {
+        b.onclick = async () => {
+          if (b.dataset.game === gameOf(state)) return;
+          if (await confirmSheet(t('switchGameConfirm', t(`game_${b.dataset.game}`)))) { homeGame.set(b.dataset.game); act('room:game', { game: b.dataset.game }); }
+        };
+      });
+      $('#gameSwHint', el).textContent = isHost ? t('gameSwitchHost') : t('gameSwitchGuest');
+    }
+    const bots = $('#bots', el);
+    const botCount = state.players.filter((p) => p.isBot || p.sim).length;
+    const bKey = `${isPres && isHost}:${botCount}:${state.players.length}:${getLang()}`;
+    if (bots.dataset.k !== bKey) {
+      bots.dataset.k = bKey;
+      bots.innerHTML = isPres && isHost ? `<button class="btn small" data-addbot ${state.players.length >= state.settings.maxPlayers ? 'disabled' : ''}>🤖 ${esc(t('p_addBot'))}</button>
+        ${botCount ? `<button class="btn small ghost danger" data-rmbot>${esc(t('p_removeBot'))}</button>` : ''}` : '';
+      $('[data-addbot]', bots)?.addEventListener('click', () => act('pres:addBot'));
+      $('[data-rmbot]', bots)?.addEventListener('click', () => {
+        const last = [...state.players].reverse().find((p) => p.isBot || p.sim);
+        if (last) act('pres:removeBot', { playerId: last.id });
+      });
+    }
     const scr = $('#screens', el);
     scr.textContent = state.screens ? t('screensConnected', state.screens) : t('streamScreenDesc');
     scr.classList.toggle('live', !!state.screens);
@@ -894,14 +968,14 @@ function Lobby() {
     const key = JSON.stringify([state.settings, isHost, !!ui.packs, getLang()]);
     if (key !== lastSettingsKey) { lastSettingsKey = key; renderSettings(); }
     const humans = state.players.filter((p) => !p.isBot).length;
-    const enough = humans + (state.settings.rando ? 1 : 0) >= 3;
+    const enough = isPres ? state.players.length >= 3 : humans + (state.settings.rando ? 1 : 0) >= 3;
     const actions = $('#actions', el);
     const aKey = `${isHost}:${enough}`;
     if (actions.dataset.k !== aKey) {
       actions.dataset.k = aKey;
       actions.innerHTML = isHost
         ? `<button class="btn primary block ${enough ? 'pulse' : ''}" id="start" ${enough ? '' : 'disabled'}>${esc(t('startGame'))}</button>
-           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t('needPlayers'))}</div>`}`
+           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t(isPres ? 'p_needPlayers' : 'needPlayers'))}</div>`}`
         : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`;
       const st = $('#start', actions);
       if (st) st.onclick = () => act('game:start');
@@ -1319,7 +1393,7 @@ function GameOver() {
     const sorted = [...state.players].sort((a, b) => b.score - a.score);
     const winner = state.players.find((p) => p.id === state.gameWinnerId);
     const isHost = state.hostId === state.me?.id;
-    const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
+    const title = !winner ? t('gameAborted') : winner.isBot && gameOf(state) === 'cah' ? t('randoWon') : t('champion', winner.name);
     const podium = podiumHTML(sorted);
     const k = JSON.stringify([state.gameWinnerId, sorted.map((p) => [p.id, p.score]), isHost, state.history.length]);
     if (el.dataset.k === k) return;
@@ -2296,7 +2370,7 @@ function Stream() {
     if (ph === 'gameOver' && !holdingFinal()) {
       const sorted = [...state.players].sort((a, b) => b.score - a.score);
       const winner = state.players.find((p) => p.id === state.gameWinnerId);
-      const title = !winner ? t('gameAborted') : winner.isBot ? t('randoWon') : t('champion', winner.name);
+      const title = !winner ? t('gameAborted') : winner.isBot && gameOf(state) === 'cah' ? t('randoWon') : t('champion', winner.name);
       setMain(`over:${state.round}`, `<div class="st-box"><div class="st-over st-fit">
         <div class="podium">${podiumHTML(sorted)}</div>
         <p class="champion">${esc(title)}</p>

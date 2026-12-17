@@ -1,0 +1,135 @@
+/* ---------- Asshole / President (public/js/president.js) ---------- */
+
+/* Playing cards: --w sets the size, everything else follows. */
+.pc {
+  --w: 64px;
+  position: relative; width: var(--w); aspect-ratio: 5 / 7; flex: none; border-radius: calc(var(--w) * .1);
+  background: linear-gradient(160deg, #fff, #f1f0ea); color: #16161a; box-shadow: 0 4px 12px rgba(0, 0, 0, .45), inset 0 0 0 1px rgba(0, 0, 0, .08);
+  font-weight: 900; user-select: none; overflow: hidden;
+}
+.pc.red { color: #d7263d; }
+.pc-i { position: absolute; left: calc(var(--w) * .08); top: calc(var(--w) * .06); display: flex; flex-direction: column; align-items: center; line-height: .95; }
+.pc-i b { font-size: calc(var(--w) * .3); letter-spacing: -.06em; }
+.pc-i i { font-style: normal; font-size: calc(var(--w) * .24); }
+.pc-i2 { left: auto; top: auto; right: calc(var(--w) * .08); bottom: calc(var(--w) * .06); transform: rotate(180deg); }
+.pc-mid { position: absolute; inset: 0; display: grid; place-items: center; font-size: calc(var(--w) * .56); opacity: .92; }
+.pc.back {
+  background: repeating-linear-gradient(45deg, #8f1d2c 0 6px, #a7283a 6px 12px); border: calc(var(--w) * .06) solid #fff;
+}
+
+/* Seats: the other players around the table. */
+.p-screen { gap: 10px; }
+.p-seats { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; width: 100%; max-width: 1068px; margin: 10px auto 0; }
+.p-seat {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 12px 6px 6px; border-radius: 16px;
+  background: var(--bg2); border: 1px solid var(--line); min-width: 0; transition: box-shadow .3s, transform .3s var(--ease), opacity .3s;
+  animation: pop .45s var(--ease) both;
+}
+.p-seat .avatar { width: 34px; height: 34px; }
+.p-seat-txt { display: flex; flex-direction: column; min-width: 0; }
+.p-seat-txt b { font-size: 14px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 120px; }
+.p-seat-txt small { color: var(--muted); font-size: 11.5px; font-weight: 700; }
+.p-seat.turn { box-shadow: 0 0 0 2px var(--accent), 0 0 24px rgba(255, 210, 63, .35); transform: translateY(-2px); }
+.p-seat.passed { opacity: .55; }
+.p-seat.done { opacity: .75; }
+.p-seat.off { opacity: .4; }
+.p-place { font-weight: 900; color: var(--good); font-size: 15px; }
+.p-mini { display: flex; align-items: center; margin-left: 2px; }
+.p-mini i { width: 10px; height: 15px; border-radius: 2px; background: #a7283a; border: 1.5px solid #fff; margin-left: -6px; box-shadow: 0 1px 2px rgba(0, 0, 0, .4); }
+.p-mini i:first-child { margin-left: 0; }
+.p-mini b { margin-left: 6px; font-size: 14px; font-variant-numeric: tabular-nums; }
+.p-title { display: inline-block; font-size: 10.5px; font-weight: 800; padding: 1px 6px; border-radius: 6px; background: #2c2c36; color: var(--text); white-space: nowrap; margin-top: 2px; width: fit-content; }
+.p-title.t-president { background: var(--accent); color: #111; }
+.p-title.t-vicePresident { background: #e8e8ee; color: #111; }
+.p-title.t-asshole { background: #7a4b2a; color: #fff; }
+.p-title.t-viceAsshole { background: #4a3a2e; color: #fff; }
+
+/* The table: a felt oval with the current trick on it. */
+.p-table {
+  width: 100%; max-width: 760px; margin: 4px auto 0; border-radius: 999px / 70%; padding: 22px 16px 16px; min-height: 210px;
+  background: radial-gradient(ellipse at 50% 40%, #1f6b46 0%, #14513a 55%, #0d3826 100%);
+  box-shadow: inset 0 0 0 6px #3a2618, inset 0 0 0 8px #5b3c26, inset 0 12px 40px rgba(0, 0, 0, .45), 0 18px 40px rgba(0, 0, 0, .45);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px;
+}
+.p-pile { position: relative; min-height: 120px; display: grid; place-items: center; width: 100%; }
+.p-play { grid-area: 1 / 1; display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.p-play .p-cards { display: flex; }
+.p-play .pc { --w: clamp(56px, 15vw, 86px); margin-left: calc(var(--w) * -.38); }
+.p-play .pc:first-child { margin-left: 0; }
+.p-play.top { animation: pPlay .45s var(--ease) both; z-index: 3; }
+.p-play.top .pc:nth-child(2) { transform: rotate(5deg) translateY(2px); }
+.p-play.top .pc:nth-child(3) { transform: rotate(9deg) translateY(6px); }
+.p-play.top .pc:nth-child(4) { transform: rotate(13deg) translateY(12px); }
+.p-play.under { transform: translate(calc(var(--i) * -26px), calc(var(--i) * -10px)) rotate(calc(var(--i) * -8deg)) scale(.86); filter: brightness(.6); z-index: calc(3 - var(--i)); }
+.p-play small { font-weight: 800; color: #e7f6ee; font-size: 13px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); }
+.p-play.cleared { opacity: .5; filter: saturate(.5); animation: pClear .5s var(--ease-out) both; }
+@keyframes pPlay { from { transform: translateY(80px) scale(.7) rotate(-8deg); opacity: 0; } }
+@keyframes pClear { from { opacity: 1; filter: none; } }
+.p-empty { display: flex; }
+.p-empty .pc { --w: 52px; margin-left: -34px; opacity: .45; }
+.p-empty .pc:first-child { margin-left: 0; transform: rotate(-8deg); }
+.p-empty .pc:last-child { transform: rotate(8deg); }
+.p-msg .status { margin: 0; }
+.p-swaps { display: flex; flex-direction: column; gap: 10px; }
+.p-swap { display: flex; align-items: center; gap: 8px; color: #fff; font-weight: 800; flex-wrap: wrap; justify-content: center; }
+.p-swap small { width: 100%; text-align: center; font-size: 12.5px; color: #d6eee2; }
+.p-swap.done { opacity: .5; }
+.p-wait { text-align: center; color: #fff; }
+.p-wait small { display: block; font-weight: 700; text-transform: uppercase; letter-spacing: .1em; font-size: 12px; opacity: .8; }
+.p-wait b { font-size: 48px; letter-spacing: .2em; }
+
+/* Round results. */
+.p-panel { width: 100%; max-width: 760px; margin: 0 auto; }
+.p-results h3 { margin-bottom: 8px; }
+.p-res { display: flex; align-items: center; gap: 10px; padding: 8px 0; border-top: 1px solid var(--line); animation: dealIn .4s var(--ease) both; }
+.p-res:first-of-type { border-top: 0; }
+.p-res .n { flex: 1; font-weight: 800; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.p-res .pts { font-weight: 900; color: var(--good); }
+.p-res-place { width: 22px; text-align: center; font-weight: 900; color: var(--muted); }
+.p-rules ul { margin: 0; padding-left: 18px; color: var(--muted); font-size: 13.5px; line-height: 1.45; }
+.p-rules li { margin: 3px 0; }
+.sheet .p-rules { margin-top: 12px; }
+
+/* Your hand: overlapping cards, spread to fit (--ov from layoutHand). */
+.p-hand-area { margin-top: auto; }
+.p-hand { --ov: -30px; display: flex; justify-content: center; padding: 22px 8px 8px; min-height: 120px; width: 100%; }
+.p-hand .pc { --w: clamp(62px, 17vw, 96px); margin-left: var(--ov); cursor: pointer; transition: transform .22s var(--ease), filter .2s, box-shadow .2s; }
+.p-hand .pc:first-child { margin-left: 0; }
+.p-hand .pc.deal { animation: handDeal .5s var(--ease) both; animation-delay: calc(var(--d) * .035s); }
+.p-hand .pc.selected { transform: translateY(-20px); box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .55); }
+.p-hand .pc.dim { filter: brightness(.5); }
+.p-hand .pc.new::after { content: ''; position: absolute; inset: 0; border-radius: inherit; box-shadow: inset 0 0 0 3px var(--good); pointer-events: none; }
+.p-hand .pc.fly { animation: flyUp .5s var(--ease-out) forwards; pointer-events: none; }
+@media (hover: hover) { .p-hand .pc:hover:not(.selected) { transform: translateY(-8px); } }
+
+/* Home: the game switch and the fan of playing cards. */
+.game-switch { display: flex; gap: 8px; justify-content: center; flex-wrap: wrap; }
+.game-switch button {
+  display: flex; align-items: center; gap: 8px; border: 1px solid var(--line); background: var(--panel); color: var(--muted);
+  border-radius: 14px; padding: 8px 14px; font-weight: 800; font-size: 14px; transition: all .25s var(--ease-out);
+}
+.game-switch button .gs-ic { font-size: 18px; }
+.game-switch button.on { background: var(--text); color: #111; border-color: var(--text); transform: translateY(-1px); }
+.fan.p-fan .pc { position: absolute; left: 50%; top: 20px; --w: 120px; margin-left: -60px; transform-origin: 50% 120%; }
+.fan.p-fan .pc:nth-child(1) { animation: fan1 1s var(--ease) both .1s, float 6s ease-in-out infinite 1.1s; }
+.fan.p-fan .pc:nth-child(2) { animation: fan2 1s var(--ease) both .2s, float 6s ease-in-out infinite 1.8s; }
+.fan.p-fan .pc:nth-child(3) { animation: fan3 1s var(--ease) both .3s, float 6s ease-in-out infinite 2.4s; }
+.og-game { font-size: 15px; margin-right: 2px; }
+
+/* Lobby: bots for President. */
+.p-bots { display: flex; gap: 8px; margin-top: 10px; flex-wrap: wrap; }
+
+@media (min-width: 900px) {
+  .p-play .pc { --w: 96px; }
+  .p-hand .pc { --w: 104px; }
+  .p-table { min-height: 260px; }
+}
+
+/* The TV screen: bigger everything, no hand. */
+.p-tv { max-width: none; }
+.p-tv .p-table { max-width: 1200px; min-height: 46vmin; }
+.p-tv .p-play .pc { --w: 14vmin; }
+.p-tv .p-seat .avatar { width: 5vmin; height: 5vmin; font-size: 2.4vmin; }
+.p-tv .p-seat-txt b { font-size: 2.4vmin; max-width: none; }
+.p-tv .p-mini b { font-size: 2.4vmin; }
+.p-tv .p-msg .status { font-size: 3vmin; }

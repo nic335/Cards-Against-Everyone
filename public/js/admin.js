@@ -222,7 +222,13 @@ function room(r, now) {
       ${p.host ? '<span class="t host">host</span>' : ''}${p.czar ? '<span class="t czar">czar</span>' : ''}${p.played ? '<span class="t played">played</span>' : ''}
       ${p.bot ? '<span class="t">bot</span>' : ''}<b class="pts">${p.score}</b></li>`).join('');
   const s = r.settings;
-  const pills = [
+  const pres = r.game === 'president';
+  const pills = pres ? [
+    '<span class="on">Asshole / President</span>', `<span>${s.rounds} rounds</span>`, `<span>max ${s.maxPlayers} players</span>`,
+    `<span class="${s.swaps ? 'on' : ''}">Swaps ${s.swaps ? 'on' : 'off'}</span>`, `<span class="${s.equalSkip ? 'on' : ''}">Same rank skips ${s.equalSkip ? 'on' : 'off'}</span>`,
+    `<span>${s.turnTime ? `${s.turnTime} s per turn` : 'no time limit'}</span>`, `<span class="${s.public ? 'on' : ''}">${s.public ? 'Public' : 'Private'}</span>`,
+    `<span class="on">♪ ${esc(STYLE_NAMES[s.musicStyle] || s.musicStyle)}</span>`,
+  ].join('') : [
     ...s.packs.map((name) => `<span class="on">${esc(name)}</span>`),
     `<span>to ${s.scoreToWin} pts</span>`, `<span>max ${s.maxPlayers} players</span>`, `<span>${s.handSize} cards</span>`, `<span>${s.blanks} blanks</span>`,
     `<span class="${s.rando ? 'on' : ''}">Rando ${s.rando ? 'on' : 'off'}</span>`, `<span class="${s.redraw ? 'on' : ''}">Reboot ${s.redraw ? 'on' : 'off'}</span>`, `<span class="${s.dumpTrade ? 'on' : ''}">Dump & Trade ${s.dumpTrade ? `every ${s.dumpTrade}` : 'off'}</span>`,
@@ -232,7 +238,9 @@ function room(r, now) {
   ].join('');
   const nonCzar = r.players.filter((p) => !p.czar).length;
   let line = '';
-  if (r.phase === 'playing') line = `Czar <b>${esc(r.czar || '?')}</b> · played <b>${r.submissions}/${nonCzar}</b>${r.waitingFor.length ? ` · waiting on <b>${esc(r.waitingFor.join(', '))}</b>` : ''}`;
+  if (pres && (r.phase === 'playing' || r.phase === 'swapping')) line = r.phase === 'swapping' ? 'Swapping cards' : `<b>${esc(r.turn || '?')}</b>'s turn`;
+  else if (pres && r.phase === 'roundEnd') line = 'Between rounds';
+  else if (r.phase === 'playing') line = `Czar <b>${esc(r.czar || '?')}</b> · played <b>${r.submissions}/${nonCzar}</b>${r.waitingFor.length ? ` · waiting on <b>${esc(r.waitingFor.join(', '))}</b>` : ''}`;
   else if (r.phase === 'judging') line = `<b>${esc(r.czar || '?')}</b> is judging ${r.submissions} cards`;
   else if (r.phase === 'roundEnd') line = `<b>${esc(r.winner || '?')}</b> won the round`;
   else if (r.phase === 'gameOver') line = r.gameWinner ? `<b>${esc(r.gameWinner)}</b> won the game` : 'Game ended';
