@@ -224,3 +224,50 @@
 .d-tv .d-res-tiles { --s: 2.4vmin; }
 .d-tv .d-results h3 { font-size: 3vmin; }
 .d-tv .d-res-sum { font-size: 2.4vmin; }
+
+/* ---------- Mexican Train (settings.variant 'train', public/js/dominoes-train.js) ---------- */
+/* 10 to 12 pips: 3 x 4 spots, turned with the tile. */
+.d-half.d-q { grid-template: repeat(4, 1fr) / repeat(3, 1fr); padding: calc(var(--s, 32px) * .1); }
+.d-tile:not(.d-v) .d-half.d-q { grid-template: repeat(3, 1fr) / repeat(4, 1fr); }
+.d-half.d-q i { width: calc(var(--s, 32px) * .15); height: calc(var(--s, 32px) * .15); }
+/* A double-twelve set is easier to read with a colour per number (as on real sets). */
+.d-colors .d-half[data-v="1"] i { background: radial-gradient(circle at 35% 30%, #7fd0ff, #1b7fc4 60%, #0d4f80); }
+.d-colors .d-half[data-v="2"] i { background: radial-gradient(circle at 35% 30%, #8ff0a8, #1f9a47 60%, #0f5f2a); }
+.d-colors .d-half[data-v="3"] i { background: radial-gradient(circle at 35% 30%, #ff9a9a, #d02a2a 60%, #801515); }
+.d-colors .d-half[data-v="4"] i { background: radial-gradient(circle at 35% 30%, #d8a0ff, #7a2fc0 60%, #4a1678); }
+.d-colors .d-half[data-v="5"] i { background: radial-gradient(circle at 35% 30%, #ffd08a, #d07a10 60%, #7d4806); }
+.d-colors .d-half[data-v="6"] i { background: radial-gradient(circle at 35% 30%, #6a6a6a, #111 60%, #000); }
+.d-colors .d-half[data-v="7"] i { background: radial-gradient(circle at 35% 30%, #ffe97a, #c9a40a 60%, #7a6300); }
+.d-colors .d-half[data-v="8"] i { background: radial-gradient(circle at 35% 30%, #8ef2f0, #12a3a0 60%, #0a5f5d); }
+.d-colors .d-half[data-v="9"] i { background: radial-gradient(circle at 35% 30%, #ffa6d9, #d0307f 60%, #7f1a4c); }
+.d-colors .d-half[data-v="10"] i { background: radial-gradient(circle at 35% 30%, #b0b8ff, #3a46c8 60%, #20287a); }
+.d-colors .d-half[data-v="11"] i { background: radial-gradient(circle at 35% 30%, #c8e88a, #6e9a1c 60%, #3f5a0c); }
+.d-colors .d-half[data-v="12"] i { background: radial-gradient(circle at 35% 30%, #c9a07a, #7a4a22 60%, #45280f); }
+
+/* The station: the engine double in a round hub; trains leave it to the right and left along spokes. */
+.d-hub-board { position: relative; }
+.d-spokes { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.d-spokes path { fill: none; stroke: rgba(255, 255, 255, .22); stroke-width: calc(var(--s) * .1); stroke-dasharray: calc(var(--s) * .3) calc(var(--s) * .18); stroke-linecap: round; }
+.d-spokes path.open { stroke: rgba(255, 210, 63, .55); }
+.d-spokes path.mine { stroke: rgba(61, 220, 151, .7); }
+.d-spokes path.must { stroke: #ff6b6b; }
+.d-hub {
+  position: absolute; z-index: 2; display: flex; flex-direction: column; align-items: center; gap: calc(var(--s) * .12);
+  padding: calc(var(--s) * .3) calc(var(--s) * .5); border-radius: 50%; min-width: calc(var(--s) * 2.4); min-height: calc(var(--s) * 3); justify-content: center;
+  background: radial-gradient(circle at 40% 30%, #6b4a2c, #3a2618 75%); box-shadow: 0 0 0 calc(var(--s) * .08) #8a6a3a, 0 calc(var(--s) * .15) calc(var(--s) * .5) rgba(0, 0, 0, .5);
+}
+.d-hub small { color: #f3dfb5; font-size: calc(var(--s) * .3); font-weight: 900; text-transform: uppercase; letter-spacing: .08em; }
+.d-train { border-radius: calc(var(--s) * .3); background: rgba(0, 0, 0, .12); }
+.d-train.mine { background: rgba(61, 220, 151, .12); box-shadow: inset 0 0 0 1px rgba(61, 220, 151, .35); }
+.d-train.turn .d-tag { box-shadow: 0 0 0 2px var(--accent); }
+.d-train.must { box-shadow: inset 0 0 0 2px #ff6b6b; animation: dMust 1s ease-in-out infinite alternate; }
+@keyframes dMust { to { box-shadow: inset 0 0 0 2px #ff6b6b, 0 0 calc(var(--s) * .5) rgba(255, 107, 107, .55); } }
+.d-tag {
+  flex: none; max-width: calc(var(--s) * 3.6); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: calc(var(--s) * .12) calc(var(--s) * .25);
+  border-radius: calc(var(--s) * .3); background: rgba(0, 0, 0, .35); color: #fff; font-weight: 800; font-size: calc(var(--s) * .32); font-style: normal;
+}
+.d-tag.mex { background: rgba(255, 210, 63, .25); color: #ffe7a0; }
+.d-train.mine .d-tag { background: rgba(61, 220, 151, .35); }
+.d-marker { font-style: normal; }
+.d-train .d-end { height: calc(var(--s) * 1.6); }
+.d-tv .d-tag { font-size: calc(var(--s) * .36); }
