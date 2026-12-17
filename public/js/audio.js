@@ -347,6 +347,24 @@ const SFX = {
     tone(t, { freq: 220, to: 110, type: 'sawtooth', peak: 0.18, attack: 0.01, decay: 0.6 });
     tone(t, { freq: 233, to: 116, type: 'sawtooth', peak: 0.14, attack: 0.01, decay: 0.6 });
   },
+  // An emoji reaction: a soft bubble pop, its pitch set by which emoji (i = 0..7).
+  react: (t, i = 0) => tone(t, { freq: 500 + i * 70, to: 900 + i * 90, peak: 0.1, decay: 0.09, send: true }),
+  // Sparkle: a few quick high chimes.
+  sparkle: (t) => [1568, 2093, 2637, 3136].forEach((f, i) => tone(t + i * 0.045, { freq: f, peak: 0.05, decay: 0.18, send: true })),
+  // Win streak: a rising arpeggio that gets longer with the streak.
+  streak: (t, n = 2) => {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5, 1568];
+    notes.slice(0, Math.min(notes.length, n + 2)).forEach((f, i) => tone(t + i * 0.08, { freq: f, type: 'triangle', peak: 0.13, decay: 0.25, send: true }));
+  },
+  firework: (t) => {
+    noiseHit(t, { freq: 400, sweepTo: 2500, q: 0.6, peak: 0.12, attack: 0.15, decay: 0.05 });
+    noiseHit(t + 0.2, { freq: 900, type: 'lowpass', peak: 0.4, attack: 0.002, decay: 0.5 });
+    noiseHit(t + 0.22, { freq: 6000, type: 'highpass', peak: 0.12, decay: 0.9 });
+  },
+  // Your turn to judge: a big low swell under the czar chime.
+  czarBig: (t) => { tone(t, { freq: 110, to: 220, type: 'sawtooth', peak: 0.06, attack: 0.25, decay: 0.4 }); SFX.czar(t + 0.2); },
+  // A new round: a quick card riffle.
+  shuffle: (t) => { for (let i = 0; i < 9; i++) noiseHit(t + i * 0.035, { freq: 1800 + i * 250, q: 1.5, peak: 0.12, decay: 0.03 }); },
   sad: (t) => [392, 370, 349, 330].forEach((f, i) => tone(t + i * 0.28, { freq: f, type: 'triangle', peak: 0.15, decay: i === 3 ? 0.9 : 0.26, send: true })),
 };
 

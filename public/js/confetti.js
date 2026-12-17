@@ -13,8 +13,10 @@ function resize() {
 addEventListener('resize', resize);
 resize();
 
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches || localStorage.getItem('cae.fx') === 'off';
+
 export function burst(count = 150) {
-  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  if (calm()) return;
   const w = innerWidth;
   for (let i = 0; i < count; i++) {
     const fromLeft = i % 2 === 0;
@@ -35,10 +37,47 @@ export function burst(count = 150) {
   if (!running) { running = true; requestAnimationFrame(tick); }
 }
 
+// Fireworks: shells burst at random spots in the top half, one after another, over `spread` ms.
+// onBoom (optional) hears each burst, for a sound.
+export function fireworks(shells = 6, spread = 2600, onBoom) {
+  if (calm()) return;
+  for (let s = 0; s < shells; s++) {
+    setTimeout(() => {
+      const x = innerWidth * (0.15 + Math.random() * 0.7);
+      const y = innerHeight * (0.12 + Math.random() * 0.35);
+      const hue = Math.random() * 360;
+      const n = 46 + ((Math.random() * 30) | 0);
+      for (let i = 0; i < n; i++) {
+        const a = (i / n) * Math.PI * 2;
+        const v = 2.5 + Math.random() * 3.5;
+        parts.push({ spark: true, x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, life: 0, max: 60 + Math.random() * 30,
+          color: `hsl(${hue + Math.random() * 40} 100% ${60 + Math.random() * 20}%)`, size: 2 + Math.random() * 2 });
+      }
+      onBoom?.();
+      if (!running) { running = true; requestAnimationFrame(tick); }
+    }, (s / Math.max(1, shells - 1)) * spread + Math.random() * 200);
+  }
+}
+
 function tick() {
   ctx.clearRect(0, 0, innerWidth, innerHeight);
-  parts = parts.filter((p) => p.y < innerHeight + 40 && p.life < 400);
+  parts = parts.filter((p) => p.y < innerHeight + 40 && (p.spark ? p.life < p.max : p.life < 400));
   for (const p of parts) {
+    if (p.spark) {
+      p.life++;
+      p.vy += 0.06;
+      p.vx *= 0.97;
+      p.vy *= 0.97;
+      p.x += p.vx;
+      p.y += p.vy;
+      ctx.globalAlpha = Math.max(0, 1 - p.life / p.max);
+      ctx.fillStyle = p.color;
+      ctx.beginPath();
+      ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      continue;
+    }
     p.life++;
     p.vy += 0.32;
     p.vx *= 0.985;

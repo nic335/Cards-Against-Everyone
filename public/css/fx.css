@@ -1,0 +1,233 @@
+/* Visual flourishes (public/js/fx.js). Everything here is decoration: nothing takes clicks except
+   the reactions dock, and the reduced-motion / "calm" rules at the end strip the movement. */
+
+#fx-layer { position: fixed; inset: 0; pointer-events: none; z-index: 85; overflow: hidden; }
+
+/* ---------- ambient background: drifting cards on home + lobby, a tint per phase ---------- */
+#fx-bg { position: fixed; inset: 0; pointer-events: none; z-index: -1; overflow: hidden; opacity: 0; transition: opacity 1s; }
+body[data-screen="home"] #fx-bg, body[data-screen="lobby"] #fx-bg, body[data-screen="over"] #fx-bg { opacity: 1; }
+#fx-bg i {
+  position: absolute; bottom: -20vh; width: var(--sz); aspect-ratio: 5 / 7; border-radius: 8px; opacity: .07;
+  animation: bgDrift var(--dur) linear var(--delay) infinite;
+}
+#fx-bg i.b { background: #fff; }
+#fx-bg i.w { background: var(--accent); opacity: .06; }
+@keyframes bgDrift {
+  from { transform: translateY(0) rotate(var(--rot)); }
+  to { transform: translateY(-140vh) rotate(calc(var(--rot) + 200deg)); }
+}
+body::after {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: -1; opacity: 0; transition: opacity 1.2s, background 1.2s;
+}
+body[data-phase="judging"]::after { opacity: 1; background: radial-gradient(900px 500px at 50% 110%, rgba(179, 135, 255, .14), transparent 70%); }
+body[data-phase="roundEnd"]::after { opacity: 1; background: radial-gradient(900px 500px at 50% 0%, rgba(255, 210, 63, .12), transparent 70%); }
+body[data-phase="gameOver"]::after { opacity: 1; background: radial-gradient(1000px 600px at 50% 20%, rgba(255, 210, 63, .16), transparent 70%); }
+
+/* ---------- edge glows ---------- */
+body::before {
+  content: ''; position: fixed; inset: 0; pointer-events: none; z-index: 84; opacity: 0; transition: opacity .4s;
+  box-shadow: inset 0 0 0 0 transparent;
+}
+body.fx-glow-danger::before { opacity: 1; box-shadow: inset 0 0 70px 6px rgba(229, 72, 77, .55); animation: glowPulse 1s ease-in-out infinite; }
+body.fx-glow-gold::before { opacity: 1; box-shadow: inset 0 0 90px 10px rgba(255, 210, 63, .5); animation: glowPulse 1.4s ease-in-out infinite; }
+body.fx-glow-czar::before { opacity: 1; box-shadow: inset 0 0 80px 8px rgba(255, 210, 63, .4); }
+@keyframes glowPulse { 50% { opacity: .45; } }
+
+/* ---------- big-moment banners ---------- */
+.fx-banner {
+  position: absolute; inset: 0; display: grid; place-items: center; text-align: center;
+  background: radial-gradient(closest-side, rgba(11, 11, 13, .8), rgba(11, 11, 13, 0));
+  animation: bannerLife var(--ms) ease both;
+}
+@keyframes bannerLife { 0% { opacity: 0; } 12% { opacity: 1; } 78% { opacity: 1; } 100% { opacity: 0; } }
+.fx-banner-inner { display: flex; flex-direction: column; align-items: center; gap: 8px; padding: 0 24px; animation: bannerPop var(--ms) var(--ease) both; }
+@keyframes bannerPop {
+  0% { transform: scale(.4) rotate(-6deg); }
+  18% { transform: scale(1.06) rotate(1deg); }
+  26% { transform: scale(1) rotate(0); }
+  80% { transform: scale(1); }
+  100% { transform: scale(1.15); }
+}
+.fx-banner b { font-size: clamp(30px, 9vw, 64px); font-weight: 900; letter-spacing: -.03em; line-height: 1.05; text-shadow: 0 6px 30px rgba(0, 0, 0, .6); }
+.fx-banner small { font-size: clamp(13px, 3.4vw, 18px); font-weight: 900; letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
+.fx-banner.fx-czar b, .fx-banner.fx-allin b { color: var(--accent); text-shadow: 0 0 40px rgba(255, 210, 63, .5); }
+.fx-banner.fx-czar small { letter-spacing: .02em; text-transform: none; font-size: clamp(14px, 3.8vw, 20px); color: var(--text); }
+.fx-banner.fx-streak b { background: linear-gradient(90deg, #ffd23f, #ff8a3d, #ff5d73, #ffd23f); background-size: 300% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: streakShift 1.2s linear infinite; text-shadow: none; filter: drop-shadow(0 4px 20px rgba(255, 93, 115, .45)); }
+@keyframes streakShift { to { background-position: 300% 0; } }
+.fx-crown { display: block; width: clamp(64px, 18vw, 110px); color: var(--accent); filter: drop-shadow(0 0 24px rgba(255, 210, 63, .6)); animation: crownDrop .9s var(--ease) both; }
+.fx-crown svg { width: 100%; height: auto; display: block; }
+@keyframes crownDrop { 0% { transform: translateY(-60vh) rotate(-30deg); } 60% { transform: translateY(8px) rotate(6deg); } 80% { transform: translateY(-6px) rotate(-3deg); } }
+.fx-flame { font-size: clamp(54px, 15vw, 96px); line-height: 1; animation: flame .5s ease-in-out infinite alternate; }
+@keyframes flame { from { transform: scale(1) rotate(-6deg); } to { transform: scale(1.15) rotate(6deg); } }
+body[data-screen="stream"] .fx-banner b { font-size: min(6vw, 10.5vh); }
+body[data-screen="stream"] .fx-banner small { font-size: min(2vw, 3.6vh); }
+
+/* ---------- floating reactions ---------- */
+.fx-float {
+  position: absolute; bottom: -60px; display: flex; flex-direction: column; align-items: center; gap: 2px;
+  animation: floatUp var(--dur) cubic-bezier(.3, .6, .4, 1) forwards;
+}
+.fx-float .e { font-size: 44px; line-height: 1; filter: drop-shadow(0 4px 10px rgba(0, 0, 0, .5)); animation: wobble .9s ease-in-out infinite alternate; }
+.fx-float small { font-size: 11px; font-weight: 800; padding: 1px 7px; border-radius: 999px; background: rgba(0, 0, 0, .6); color: #fff; white-space: nowrap; max-width: 120px; overflow: hidden; text-overflow: ellipsis; }
+@keyframes floatUp {
+  0% { transform: translate(0, 0) scale(.4); opacity: 0; }
+  10% { transform: translate(0, -8vh) scale(1.15); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(var(--drift), -75vh) scale(.9); opacity: 0; }
+}
+@keyframes wobble { from { transform: rotate(calc(var(--rot) * -1)); } to { transform: rotate(var(--rot)); } }
+.fx-float.still { animation: floatFade var(--dur) ease forwards; bottom: 22vh; }
+.fx-float.still .e { animation: none; }
+@keyframes floatFade { 0% { opacity: 0; } 15%, 75% { opacity: 1; } 100% { opacity: 0; } }
+body[data-screen="stream"] .fx-float .e { font-size: min(6vw, 10vh); }
+body[data-screen="stream"] .fx-float small { font-size: min(1.4vw, 2.5vh); max-width: none; }
+
+/* ---------- emoji rain ---------- */
+.fx-rain { position: absolute; top: -60px; line-height: 1; animation: rainFall var(--dur) cubic-bezier(.5, 0, .9, .6) both; }
+@keyframes rainFall { from { transform: translateY(0) rotate(0); opacity: 1; } 85% { opacity: 1; } to { transform: translateY(115vh) rotate(var(--spin)); opacity: 0; } }
+
+/* ---------- countdown, spotlight, sparks, +1 ---------- */
+.fx-count {
+  position: absolute; left: 50%; top: 42%; font-size: clamp(110px, 34vw, 240px); font-weight: 900; color: #fff;
+  text-shadow: 0 0 50px rgba(229, 72, 77, .9), 0 10px 40px rgba(0, 0, 0, .6); animation: countPop .9s ease-out forwards;
+}
+.fx-count.last { color: var(--accent2); }
+@keyframes countPop { 0% { transform: translate(-50%, -50%) scale(2.2); opacity: 0; } 20% { transform: translate(-50%, -50%) scale(1); opacity: .95; } 100% { transform: translate(-50%, -50%) scale(.7); opacity: 0; } }
+body[data-screen="stream"] .fx-count { font-size: min(22vw, 40vh); }
+
+.fx-spot { position: absolute; inset: 0; background: radial-gradient(circle at 50% 52%, transparent 18%, rgba(0, 0, 0, .7) 55%); animation: bannerLife var(--ms) ease both; }
+
+.fx-spark { position: absolute; font-size: 16px; line-height: 1; transform: translate(-50%, -50%); animation: spark .8s ease-out forwards; text-shadow: 0 0 8px currentColor; }
+@keyframes spark { to { transform: translate(calc(-50% + var(--dx)), calc(-50% + var(--dy))) scale(.2) rotate(180deg); opacity: 0; } }
+
+.fx-plus { position: absolute; transform: translate(-50%, -50%); font-size: 26px; font-weight: 900; color: var(--good); text-shadow: 0 2px 12px rgba(0, 0, 0, .6); animation: plusUp 1.4s var(--ease-out) forwards; }
+.fx-plus.gold { color: var(--accent); }
+@keyframes plusUp { 0% { transform: translate(-50%, -20%) scale(.5); opacity: 0; } 20% { transform: translate(-50%, -80%) scale(1.3); opacity: 1; } 100% { transform: translate(-50%, -260%) scale(1); opacity: 0; } }
+
+.fx-shake { animation: fxShake .5s ease-in-out; }
+@keyframes fxShake { 15%, 55% { transform: translateX(-8px); } 35%, 75% { transform: translateX(8px); } }
+
+/* ---------- cards ---------- */
+/* A shine that follows the pointer (computers), and a glint as a card is flipped face up. */
+.card::after {
+  content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; opacity: 0; transition: opacity .25s;
+  background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .55), rgba(255, 255, 255, 0) 45%);
+  mix-blend-mode: soft-light;
+}
+.card.fx-lit::after { opacity: 1; }
+.card.black.fx-lit::after { mix-blend-mode: screen; background: radial-gradient(circle at var(--mx, 50%) var(--my, 50%), rgba(255, 255, 255, .18), rgba(255, 255, 255, 0) 45%); }
+.flip.flipped .front .card::before {
+  content: ''; position: absolute; inset: -50%; pointer-events: none; z-index: 2;
+  background: linear-gradient(115deg, transparent 40%, rgba(255, 255, 255, .85) 50%, transparent 60%);
+  animation: glint .9s ease-out .35s both;
+}
+@keyframes glint { from { transform: translateX(-60%); } to { transform: translateX(60%); opacity: 0; } }
+
+/* Picked cards bob gently; the picks' order badge pops. */
+.hand .card.selected:not(.fly) { animation: selBob 1.6s ease-in-out infinite; }
+@keyframes selBob { 50% { translate: 0 -5px; } }
+.hand .card.fly { box-shadow: 0 0 0 3px var(--accent), 0 0 40px rgba(255, 210, 63, .6); }
+
+/* Winner: rays turning behind the card, and a shine passing over it. */
+.sub.winner::before {
+  content: ''; position: absolute; left: 50%; top: 50%; width: 260%; aspect-ratio: 1; z-index: -1; pointer-events: none;
+  background: repeating-conic-gradient(from 0deg, rgba(255, 210, 63, .22) 0deg 10deg, transparent 10deg 24deg);
+  -webkit-mask: radial-gradient(closest-side, #000 30%, transparent 100%); mask: radial-gradient(closest-side, #000 30%, transparent 100%);
+  animation: rays 12s linear infinite, fade .8s ease both;
+  transform: translate(-50%, -50%);
+}
+@keyframes rays { to { transform: translate(-50%, -50%) rotate(360deg); } }
+.sub.winner .card.white::before {
+  content: ''; position: absolute; inset: -50%; pointer-events: none; z-index: 2;
+  background: linear-gradient(115deg, transparent 42%, rgba(255, 210, 63, .7) 50%, transparent 58%);
+  animation: glint 1.2s ease-out .2s both, glintLoop 3.5s ease-in-out 1.6s infinite;
+}
+@keyframes glintLoop { 0% { transform: translateX(-60%); opacity: 1; } 40%, 100% { transform: translateX(60%); opacity: 0; } }
+.sub.winner .crown { filter: drop-shadow(0 0 12px rgba(255, 210, 63, .8)); }
+.sub.focus .card.white { animation: focusGlow 1.4s ease-in-out infinite; }
+@keyframes focusGlow { 50% { box-shadow: 0 0 0 3px var(--accent), 0 0 30px rgba(255, 210, 63, .45), 0 20px 40px rgba(0, 0, 0, .5); } }
+
+/* A player who just played: their chip pops with a check. */
+.waiting-list .player-chip.done { animation: chipDone .5s var(--ease); position: relative; }
+.waiting-list .player-chip.done::after { content: '✓'; font-weight: 900; color: var(--good); margin-left: 2px; }
+@keyframes chipDone { 0% { transform: scale(1); opacity: 1; } 40% { transform: scale(1.18); opacity: 1; } 100% { transform: scale(1); } }
+
+/* Status pills: the judge's and the winner's breathe. */
+.status.czar { animation: statusIn .4s var(--ease-out), breathe 2.4s ease-in-out .4s infinite; }
+@keyframes breathe { 50% { box-shadow: 0 0 0 6px rgba(255, 210, 63, .12), 0 0 26px rgba(255, 210, 63, .3); } }
+
+/* Lobby: the start button shines once it can start; players join with a bounce. */
+.player-list .player-chip { animation: joinBounce .6s var(--ease) both; }
+@keyframes joinBounce { 0% { transform: translateY(-30px) scale(.5); opacity: 0; } 60% { transform: translateY(4px) scale(1.05); opacity: 1; } }
+.room-code span { animation: dealIn .6s var(--ease) both, codeWave 3.2s ease-in-out 1.2s infinite; }
+.room-code span:nth-child(2) { animation-delay: .07s, 1.35s; }
+.room-code span:nth-child(3) { animation-delay: .14s, 1.5s; }
+.room-code span:nth-child(4) { animation-delay: .21s, 1.65s; }
+.room-code span:nth-child(5) { animation-delay: .28s, 1.8s; }
+@keyframes codeWave { 0%, 70%, 100% { translate: 0 0; } 80% { translate: 0 -14%; } }
+.btn.pulse { position: relative; overflow: hidden; }
+.btn.pulse::after {
+  content: ''; position: absolute; inset: 0; pointer-events: none;
+  background: linear-gradient(110deg, transparent 35%, rgba(255, 255, 255, .45) 50%, transparent 65%);
+  animation: btnShine 2.6s ease-in-out infinite;
+}
+@keyframes btnShine { 0% { transform: translateX(-120%); } 50%, 100% { transform: translateX(120%); } }
+
+/* Game over: the podium rises step by step, the trophy drops onto the winner. */
+.podium .step { position: relative; }
+.podium .step .block { transform-origin: bottom; animation: rise .8s var(--ease) both; }
+.podium .step.p3 .block { animation-delay: .2s; }
+.podium .step.p2 .block { animation-delay: .45s; }
+.podium .step.p1 .block { animation-delay: .75s; box-shadow: 0 0 40px rgba(255, 210, 63, .35); }
+@keyframes rise { from { transform: scaleY(0); } }
+.podium .trophy { font-size: 40px; line-height: 1; animation: trophyDrop 1s var(--ease) 1.4s both, trophyBob 2.4s ease-in-out 2.4s infinite; filter: drop-shadow(0 0 16px rgba(255, 210, 63, .6)); }
+@keyframes trophyDrop { 0% { transform: translateY(-50vh) rotate(-40deg); opacity: 0; } 70% { transform: translateY(6px) rotate(8deg); opacity: 1; } }
+@keyframes trophyBob { 50% { transform: translateY(-6px) rotate(-6deg); } }
+.st-over .podium .trophy { font-size: calc(var(--u) * 5); }
+.champion { background: linear-gradient(90deg, var(--text), var(--accent), var(--text)); background-size: 200% 100%; -webkit-background-clip: text; background-clip: text; color: transparent; animation: pop .7s var(--ease) both .7s, streakShift 4s linear 1.4s infinite; }
+
+/* A flame next to whoever is on a win streak (your score pill; their row on the TV). */
+.score-pill.fx-hot, .st-row.fx-hot { box-shadow: 0 0 0 2px #ff8a3d, 0 0 18px rgba(255, 138, 61, .45); }
+.score-pill.fx-hot::after, .st-row.fx-hot .n::after { content: ' 🔥'; display: inline-block; animation: flame .5s ease-in-out infinite alternate; }
+body.fx-calm .score-pill.fx-hot::after, body.fx-calm .st-row.fx-hot .n::after { animation: none; }
+
+/* ---------- reactions dock ---------- */
+.react-dock { position: fixed; right: 10px; top: 40%; z-index: 45; display: flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
+/* In the lobby and on the podium the middle of the right edge holds settings: sit under the top bar instead. */
+body[data-screen="lobby"] .react-dock, body[data-screen="over"] .react-dock { top: calc(64px + var(--safe-t)); align-items: flex-start; }
+body[data-screen="lobby"] .react-tray, body[data-screen="over"] .react-tray { transform-origin: right top; }
+.react-fab {
+  width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: rgba(27, 27, 33, .85); backdrop-filter: blur(6px);
+  font-size: 22px; line-height: 1; display: grid; place-items: center; box-shadow: var(--shadow); opacity: .75; transition: transform .25s var(--ease), opacity .2s;
+}
+.react-fab:hover, .react-dock.open .react-fab { opacity: 1; }
+.react-dock.open .react-fab { transform: rotate(-20deg) scale(1.08); }
+.react-tray {
+  display: grid; grid-template-columns: repeat(4, 42px); gap: 4px; padding: 6px; border-radius: 18px; background: rgba(27, 27, 33, .92);
+  border: 1px solid var(--line); box-shadow: var(--shadow); backdrop-filter: blur(6px);
+  transform-origin: right center; transform: scale(.3); opacity: 0; pointer-events: none; transition: transform .3s var(--ease), opacity .2s;
+}
+.react-dock.open .react-tray { transform: scale(1); opacity: 1; pointer-events: auto; }
+.react-tray button { width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; font-size: 24px; line-height: 1; transition: transform .15s, background .15s; }
+.react-tray button:hover { background: rgba(255, 255, 255, .08); transform: scale(1.15); }
+.react-tray button:active { transform: scale(.9); }
+.react-tray button.sent { animation: reactSent .4s var(--ease); }
+@keyframes reactSent { 40% { transform: scale(1.4) rotate(-10deg); } }
+
+/* ---------- calm: reduced motion, or the Animations switch turned off ---------- */
+body.fx-calm #fx-bg, body.fx-calm .fx-spot, body.fx-calm .fx-rain, body.fx-calm .fx-spark { display: none; }
+body.fx-calm .fx-banner-inner, body.fx-calm .fx-crown, body.fx-calm .fx-flame { animation: none; }
+body.fx-calm .sub.winner::before, body.fx-calm .sub.winner .card.white::before, body.fx-calm .flip.flipped .front .card::before,
+body.fx-calm .btn.pulse::after { display: none; }
+body.fx-calm .room-code span { animation: dealIn .6s var(--ease) both; }
+body.fx-calm .hand .card.selected:not(.fly), body.fx-calm .podium .trophy, body.fx-calm .status.czar,
+body.fx-calm .sub.focus .card.white, body.fx-calm .champion { animation: none; }
+body.fx-calm .champion { color: var(--text); background: none; }
+body.fx-calm.fx-glow-danger::before, body.fx-calm.fx-glow-gold::before { animation: none; }
+/* The global reduced-motion rule cuts every animation to nothing; these only fade, and carry
+   information (who judges, reactions, the countdown), so they keep their timing. */
+@media (prefers-reduced-motion: reduce) {
+  .fx-banner { animation: floatFade var(--ms) ease forwards !important; }
+  .fx-float.still { animation: floatFade var(--dur) ease forwards !important; }
+  .fx-count { animation: floatFade .9s ease forwards !important; transform: translate(-50%, -50%); }
+}
