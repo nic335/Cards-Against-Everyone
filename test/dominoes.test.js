@@ -434,7 +434,7 @@ test('settings: only the listed targets and modes, 2 to 4 players', () => {
 });
 
 // ---------- over sockets ----------
-const PORT = 3996;
+const PORT = 3995;
 const URL = `http://localhost:${PORT}`;
 let server;
 let dataDir;

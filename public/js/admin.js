@@ -223,10 +223,17 @@ function room(r, now) {
       ${p.bot ? '<span class="t">bot</span>' : ''}<b class="pts">${p.score}</b></li>`).join('');
   const s = r.settings;
   const pres = r.game === 'president';
+  const lc = r.game === 'lastcard';
   const dom = r.game === 'dominoes';
   const pills = dom ? [
     '<span class="on">Dominoes</span>', `<span>to ${s.target} pts</span>`, `<span>max ${s.maxPlayers} players</span>`,
     `<span class="on">${s.mode === 'block' ? 'Block game' : 'Draw game'}</span>`,
+    `<span>${s.turnTime ? `${s.turnTime} s per turn` : 'no time limit'}</span>`, `<span class="${s.public ? 'on' : ''}">${s.public ? 'Public' : 'Private'}</span>`,
+    `<span class="on">♪ ${esc(STYLE_NAMES[s.musicStyle] || s.musicStyle)}</span>`,
+  ].join('') : lc ? [
+    '<span class="on">Last Card</span>', `<span>${s.target ? `to ${s.target} pts` : 'one hand'}</span>`, `<span>${s.handSize} cards</span>`, `<span>max ${s.maxPlayers} players</span>`,
+    `<span class="${s.stacking ? 'on' : ''}">Stacking ${s.stacking ? 'on' : 'off'}</span>`, `<span class="${s.challenge ? 'on' : ''}">+4 challenge ${s.challenge ? 'on' : 'off'}</span>`,
+    `<span class="${s.drawUntil ? 'on' : ''}">Draw until playable ${s.drawUntil ? 'on' : 'off'}</span>`,
     `<span>${s.turnTime ? `${s.turnTime} s per turn` : 'no time limit'}</span>`, `<span class="${s.public ? 'on' : ''}">${s.public ? 'Public' : 'Private'}</span>`,
     `<span class="on">♪ ${esc(STYLE_NAMES[s.musicStyle] || s.musicStyle)}</span>`,
   ].join('') : pres ? [
@@ -244,7 +251,11 @@ function room(r, now) {
   ].join('');
   const nonCzar = r.players.filter((p) => !p.czar).length;
   let line = '';
-  if (pres && (r.phase === 'playing' || r.phase === 'swapping')) line = r.phase === 'swapping' ? 'Swapping cards' : `<b>${esc(r.turn || '?')}</b>'s turn`;
+  if (lc && r.phase === 'playing') line = `<b>${esc(r.turn || '?')}</b>'s turn`;
+  else if (lc && r.phase === 'roundEnd') line = 'Between hands';
+  else if (dom && r.phase === 'playing') line = `<b>${esc(r.turn || '?')}</b>'s turn${r.boneyard != null ? ` · ${r.boneyard} in the boneyard` : ''}`;
+  else if (dom && r.phase === 'roundEnd') line = 'Between hands';
+  else if (pres && (r.phase === 'playing' || r.phase === 'swapping')) line = r.phase === 'swapping' ? 'Swapping cards' : `<b>${esc(r.turn || '?')}</b>'s turn`;
   else if (pres && r.phase === 'roundEnd') line = 'Between rounds';
   else if (dom && r.phase === 'playing') line = `<b>${esc(r.turn || '?')}</b>'s turn${r.boneyard != null ? ` · ${r.boneyard} in the boneyard` : ''}`;
   else if (dom && r.phase === 'roundEnd') line = 'Between hands';

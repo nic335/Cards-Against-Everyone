@@ -48,6 +48,10 @@ export const META = {
     return state.phase === 'playing' && !!state.me && state.turn === state.me.id;
   },
 };
+// What app.js's TABLE_GAMES reads (the same names as lastcard.js).
+export const { minPlayers, tagline, needPlayers } = META;
+export const botEvents = { add: META.addBot, remove: META.removeBot };
+export const onTheClock = (state) => META.onTheClock(state);
 
 // ---------- lobby settings ----------
 export function settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime }) { // eslint-disable-line no-unused-vars
