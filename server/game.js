@@ -396,6 +396,8 @@ class Room {
     this.newRound();
   }
 
+  get game() { return 'cah'; } // see server/games/index.js
+
   // Card usage is recorded for real games only, not for a dev's simulated players.
   get tracked() { return ![...this.players.values()].some((p) => p.sim); }
 
@@ -924,13 +926,30 @@ class RoomManager {
     setInterval(() => this.cleanup(), 60000).unref();
   }
 
-  create(lang) {
+  // game: one of server/games/index.js (default Cards Against Humanity).
+  create(lang, game = 'cah') {
+    const games = require('./games'); // (required here: games/ itself requires this file)
     const alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ';
     let code;
     do { code = Array.from({ length: 4 }, () => alphabet[crypto.randomInt(alphabet.length)]).join(''); } while (this.rooms.has(code));
-    const room = new Room(code, cards.LANGS.includes(lang) ? lang : 'en', this.onChange);
+    const room = games.createRoom(games.GAME_IDS.includes(game) ? game : 'cah', code, cards.LANGS.includes(lang) ? lang : 'en', this.onChange);
     this.rooms.set(code, room);
     return room;
+  }
+
+  // The host turns the room (from the lobby or the game over screen) into another game; the same
+  // people keep their seats and sessions. Returns the new room, which takes the old one's place.
+  switchGame(room, by, game) {
+    const games = require('./games');
+    room.requireHost(by);
+    if (!games.GAME_IDS.includes(game)) throw new GameError('invalid');
+    if (room.phase !== 'lobby' && room.phase !== 'gameOver') throw new GameError('game_in_progress');
+    if ((room.game || 'cah') === game) return room;
+    const seated = [...room.players.values()].filter((p) => !p.isBot || p.sim).length;
+    if (seated > games.GAMES[game].maxSeats) throw new GameError('too_many_for_game');
+    const next = games.switchGame(room, game, this.onChange);
+    this.rooms.set(room.code, next);
+    return next;
   }
 
   get(code) { return this.rooms.get(String(code || '').toUpperCase().trim()); }

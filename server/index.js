@@ -11,7 +11,7 @@ const access = require('./access');
 const visitors = require('./visitors');
 const monitorMod = require('./monitor');
 const { RoomManager, GameError } = require('./game');
-const { driveBots } = require('./bots');
+const games = require('./games');
 
 const PORT = process.env.PORT || 3000;
 const app = express();
@@ -42,7 +42,7 @@ app.use('/api', (req, res, next) => {
 // where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
 // has to download the new code instead of quietly running the old one.
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast'];
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president'];
 function buildVersion() {
   const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css'];
   const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
@@ -465,7 +465,7 @@ const watchRoom = (code) => `watch:${code}`;
 const HAND_ACTIVITY = ['scroll', 'select', 'swap', 'write'];
 function relayHandActivity(room, playerId, kind, selected) {
   const p = room.players.get(playerId);
-  if (!room.screens || room.phase !== 'playing' || !p || p.submitted || playerId === room.czarId) return;
+  if (games.gameOf(room) !== 'cah' || !room.screens || room.phase !== 'playing' || !p || p.submitted || playerId === room.czarId) return;
   if (!HAND_ACTIVITY.includes(kind)) return;
   const n = Math.max(0, Math.min(3, Number(selected) | 0));
   io.to(watchRoom(room.code)).emit('hand:activity', { playerId, kind, selected: n });
@@ -479,7 +479,7 @@ function broadcast(room) {
     if (p.socketId) io.to(p.socketId).emit('state', room.viewFor(p.id));
   }
   if (room.screens) io.to(watchRoom(room.code)).emit('state', room.viewFor(null));
-  driveBots(room, broadcast);
+  games.drive(room, broadcast); // bots and simulated players
 }
 
 // Library events go only to the room's players (not the TV screen) and never resend the whole game state.
@@ -557,9 +557,11 @@ io.on('connection', (socket) => {
     });
   };
 
-  const current = () => {
+  // game: the room must be playing that game (its events mean nothing to the others).
+  const current = (game) => {
     const room = rooms.get(socket.data.code);
     if (!room || !room.players.has(socket.data.playerId)) throw new GameError('not_in_room');
+    if (game && games.gameOf(room) !== game) throw new GameError('wrong_game');
     return { room, pid: socket.data.playerId };
   };
 
@@ -600,9 +602,9 @@ io.on('connection', (socket) => {
     return { code: room.code };
   });
 
-  handle('room:create', ({ name, lang }) => {
+  handle('room:create', ({ name, lang, game }) => {
     leaveCurrent();
-    const room = rooms.create(lang);
+    const room = rooms.create(lang, game);
     return attach(socket, room, room.addPlayer(name));
   });
 
@@ -627,20 +629,33 @@ io.on('connection', (socket) => {
   handle('rooms:public', () => ({ rooms: rooms.listPublic() }));
   handle('music:style', ({ style }) => { const { room, pid } = current(); room.setMusicStyle(pid, style); });
   handle('game:start', () => { const { room, pid } = current(); room.start(pid); });
-  handle('deck:refresh', () => { const { room, pid } = current(); return room.refreshDecks(pid); });
-  handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current(); room.submit(pid, cardIds, blanks); });
+  handle('deck:refresh', () => { const { room, pid } = current('cah'); return room.refreshDecks(pid); });
+  handle('game:submit', ({ cardIds, blanks }) => { const { room, pid } = current('cah'); room.submit(pid, cardIds, blanks); });
   // Picks not played yet, used if time runs out (no broadcast: nobody else sees them).
   socket.on('game:draft', (d) => {
     const room = rooms.get(socket.data.code);
-    if (room && room.players.has(socket.data.playerId)) room.setDraft(socket.data.playerId, d?.cardIds, d?.blanks);
+    if (room && room.players.has(socket.data.playerId) && games.gameOf(room) === 'cah') room.setDraft(socket.data.playerId, d?.cardIds, d?.blanks);
   });
-  handle('game:reveal', ({ submissionId }) => { const { room, pid } = current(); room.reveal(pid, submissionId); });
-  handle('game:pick', ({ submissionId }) => { const { room, pid } = current(); room.pickWinner(pid, submissionId); });
-  handle('game:focus', ({ submissionId }) => { const { room, pid } = current(); room.setFocus(pid, submissionId); });
+  handle('game:reveal', ({ submissionId }) => { const { room, pid } = current('cah'); room.reveal(pid, submissionId); });
+  handle('game:pick', ({ submissionId }) => { const { room, pid } = current('cah'); room.pickWinner(pid, submissionId); });
+  handle('game:focus', ({ submissionId }) => { const { room, pid } = current('cah'); room.setFocus(pid, submissionId); });
   handle('game:next', () => { const { room, pid } = current(); room.next(pid); });
-  handle('game:redraw', () => { const { room, pid } = current(); room.redraw(pid); });
-  handle('game:dump', ({ on } = {}) => { const { room, pid } = current(); return { done: room.voteDump(pid, on !== false) }; });
-  handle('game:force', () => { const { room, pid } = current(); room.forceJudging(pid); });
+  // The host switches the room to another game (lobby or game over only); everyone keeps their seat.
+  handle('room:game', ({ game }) => {
+    const { room, pid } = current();
+    const next = rooms.switchGame(room, pid, String(game || ''));
+    if (next !== room) sendPresence(next);
+    return { game: games.gameOf(next) };
+  });
+  // ---------- Asshole / President (server/games/president.js) ----------
+  handle('pres:play', ({ cards }) => { const { room, pid } = current('president'); room.play(pid, cards); });
+  handle('pres:pass', () => { const { room, pid } = current('president'); room.pass(pid); });
+  handle('pres:give', ({ cards }) => { const { room, pid } = current('president'); room.give(pid, cards); });
+  handle('pres:addBot', () => { const { room, pid } = current('president'); room.addBot(pid); });
+  handle('pres:removeBot', ({ playerId }) => { const { room, pid } = current('president'); room.removeBot(pid, playerId); });
+  handle('game:redraw', () => { const { room, pid } = current('cah'); room.redraw(pid); });
+  handle('game:dump', ({ on } = {}) => { const { room, pid } = current('cah'); return { done: room.voteDump(pid, on !== false) }; });
+  handle('game:force', () => { const { room, pid } = current('cah'); room.forceJudging(pid); });
   handle('game:lobby', () => { const { room, pid } = current(); room.backToLobby(pid); });
   // Fire-and-forget (no reply, no state broadcast); at most ~8 per second per player.
   let lastActivity = 0;
