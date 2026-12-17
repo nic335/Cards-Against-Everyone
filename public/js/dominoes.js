@@ -107,31 +107,13 @@ export function effects(state, p, { WATCH }) {
   }
 }
 
-// ---------- the line of play: a snake of rows that turn at each edge ----------
-// Each row is as wide as the table allows; odd rows run right to left (tiles drawn with their
-// halves swapped so matching numbers touch). Doubles stand crosswise. --s shrinks as the line grows.
-function chunkRows(line, s, width) {
-  const gap = s * 0.08;
-  const cap = width - 2 * (s + gap); // room for the two open-end targets
-  const rows = [];
-  let row = [];
-  let w = 0;
-  for (const e of line) {
-    const tw = (e.a === e.b ? s : 2 * s) + gap;
-    if (row.length && w + tw > cap) { rows.push(row); row = []; w = 0; }
-    row.push(e); w += tw;
-  }
-  if (row.length) rows.push(row);
-  return rows;
-}
-function layoutLine(line, width, maxH, sMax, sMin) {
-  let s = sMax;
-  for (; s > sMin; s -= 1) {
-    const rows = chunkRows(line, s, width);
-    if (rows.length * 2 * s + (rows.length - 1) * s * 0.3 <= maxH) return { s, rows };
-  }
-  return { s: sMin, rows: chunkRows(line, sMin, width) };
-}
+// ---------- the line of play: one straight row on a board you can zoom and drag ----------
+// The row keeps its real size (--s); a camera (translate + scale) shows it. It fits the whole line
+// on its own until the player pinches, drags or scrolls; then it stays put, except that a new tile
+// that would land out of sight is brought into view. The fit button (or a double tap) goes back.
+const ZOOM_MIN = 0.2;
+const ZOOM_MAX = 2.5;
+const AUTO_MIN = 0.34; // below this the automatic view follows the newest tile instead of showing everything
 
 // ---------- the table ----------
 export function Table(api) {
@@ -148,7 +130,15 @@ export function Table(api) {
     <div class="d-seats" id="seats"></div>
     <div class="d-table" id="table">
       <div class="d-bone hidden" id="bone"></div>
-      <div class="d-line" id="line"></div>
+      <div class="d-view" id="view">
+        <div class="d-world" id="line"></div>
+        <div class="d-zoom" id="zoom">
+          <button data-z="out" aria-label="${esc(t('d_zoomOut'))}">−</button>
+          <button data-z="fit" aria-label="${esc(t('d_fit'))}">⤢</button>
+          <button data-z="in" aria-label="${esc(t('d_zoomIn'))}">+</button>
+        </div>
+        <small class="d-zoom-hint" id="zoomHint">${esc(t('d_zoomHint'))}</small>
+      </div>
       <div class="d-msg" id="msg"></div>
     </div>
     <div class="d-panel" id="panel"></div>
@@ -216,51 +206,191 @@ export function Table(api) {
     if (box.dataset.h !== html) { box.dataset.h = html; box.innerHTML = html; }
   }
 
-  // The snake. Rebuilt only when the line or the room for it changes; the end targets just toggle.
+  // ---------- the camera over the line ----------
+  const cam = { z: 1, x: 0, y: 0, auto: true, W: 0, H: 0 };
+  const view = () => $('#view', el);
+  const world = () => $('#line', el);
+  function applyCam(smooth) {
+    const w = world();
+    w.classList.toggle('smooth', !!smooth);
+    w.style.transform = `translate(${cam.x.toFixed(1)}px, ${cam.y.toFixed(1)}px) scale(${cam.z.toFixed(4)})`;
+    view().classList.toggle('manual', !cam.auto);
+  }
+  // Keeps some of the line on screen whatever the drag.
+  function clampCam() {
+    const v = view();
+    const vw = v.clientWidth;
+    const vh = v.clientHeight;
+    const w = cam.W * cam.z;
+    const hh = cam.H * cam.z;
+    const keep = 60;
+    cam.x = w <= vw ? Math.min(Math.max(cam.x, -w + keep), vw - keep) : Math.min(Math.max(cam.x, vw - w - vw / 2), vw / 2);
+    cam.y = Math.min(Math.max(cam.y, -hh + keep), vh - keep);
+  }
+  // Where a tile sits in world coordinates (its centre).
+  function tileSpot(n) {
+    const node = n == null ? null : world().querySelector(`[data-n="${n}"]`);
+    if (!node) return null;
+    return { x: node.offsetLeft + node.offsetWidth / 2, y: node.offsetTop + node.offsetHeight / 2 };
+  }
+  function fitCam(focusN) {
+    const v = view();
+    const vw = v.clientWidth;
+    const vh = v.clientHeight;
+    if (!cam.W || !vw) return;
+    const pad = 24;
+    const fit = Math.min(1.25, (vw - pad) / cam.W, (vh - pad) / cam.H);
+    cam.z = Math.max(AUTO_MIN, fit);
+    cam.y = (vh - cam.H * cam.z) / 2;
+    if (fit >= AUTO_MIN) cam.x = (vw - cam.W * cam.z) / 2;
+    else {
+      // Too long to show whole: follow the end where the last tile went.
+      const spot = tileSpot(focusN) || { x: cam.W };
+      cam.x = Math.min(0, Math.max(vw - cam.W * cam.z, vw / 2 - spot.x * cam.z)); // no empty felt at the ends
+    }
+  }
+  function zoomAt(z, px, py) {
+    const nz = Math.min(ZOOM_MAX, Math.max(Math.min(ZOOM_MIN, cam.z), z));
+    cam.x = px - (px - cam.x) * (nz / cam.z);
+    cam.y = py - (py - cam.y) * (nz / cam.z);
+    cam.z = nz;
+    cam.auto = false;
+    clampCam();
+  }
+  // A new tile out of sight in a view the player moved: slide it into view (same zoom).
+  function reveal(n) {
+    const spot = tileSpot(n);
+    if (!spot) return;
+    const v = view();
+    const sx = cam.x + spot.x * cam.z;
+    const sy = cam.y + spot.y * cam.z;
+    const m = 50;
+    if (sx < m || sx > v.clientWidth - m) cam.x = v.clientWidth / 2 - spot.x * cam.z;
+    if (sy < m || sy > v.clientHeight - m) cam.y = v.clientHeight / 2 - spot.y * cam.z;
+    clampCam();
+  }
+  function refit(smooth) {
+    if (!cam.W) return;
+    if (cam.auto) fitCam(ui.focusN); else clampCam();
+    applyCam(smooth);
+  }
+
+  // Touch: one finger drags, two pinch (and drag). Mouse: drag; wheel or trackpad pinch zooms.
+  (function bindGestures() {
+    const v = view();
+    const pts = new Map();
+    let last = null; // { x, y, d } of the previous move: midpoint and finger distance
+    let moved = 0;
+    const mid = () => {
+      const p = [...pts.values()];
+      if (p.length === 1) return { x: p[0].x, y: p[0].y, d: 0 };
+      return { x: (p[0].x + p[1].x) / 2, y: (p[0].y + p[1].y) / 2, d: Math.hypot(p[0].x - p[1].x, p[0].y - p[1].y) };
+    };
+    const local = (e) => { const r = v.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
+    v.addEventListener('pointerdown', (e) => {
+      if (!pts.size) moved = 0;
+      if (e.target.closest('.d-zoom') || !cam.W) return;
+      pts.set(e.pointerId, local(e));
+      last = mid();
+    });
+    v.addEventListener('pointermove', (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.set(e.pointerId, local(e));
+      const m = mid();
+      const dx = m.x - last.x;
+      const dy = m.y - last.y;
+      moved += Math.abs(dx) + Math.abs(dy);
+      if (moved < 6 && pts.size === 1) return; // still a tap (an open end can be tapped)
+      if (!v.hasPointerCapture(e.pointerId)) { try { v.setPointerCapture(e.pointerId); } catch { /* gone */ } }
+      v.classList.add('dragging');
+      cam.auto = false;
+      cam.x += dx;
+      cam.y += dy;
+      if (pts.size >= 2 && last.d > 0 && m.d > 0) zoomAt(cam.z * (m.d / last.d), m.x, m.y);
+      else clampCam();
+      applyCam(false);
+      last = m;
+      $('#zoomHint', el).classList.add('gone');
+    });
+    const up = (e) => {
+      if (!pts.has(e.pointerId)) return;
+      pts.delete(e.pointerId);
+      last = pts.size ? mid() : null;
+      if (!pts.size) v.classList.remove('dragging');
+    };
+    v.addEventListener('pointerup', up);
+    v.addEventListener('pointercancel', up);
+    v.addEventListener('lostpointercapture', up);
+    // A drag that ended on an open end isn't a tap on it.
+    v.addEventListener('click', (e) => { if (moved >= 6 && !e.target.closest('.d-zoom')) { e.stopPropagation(); e.preventDefault(); } }, true);
+    v.addEventListener('wheel', (e) => {
+      if (!cam.W) return;
+      e.preventDefault();
+      const p = local(e);
+      if (e.ctrlKey || !e.deltaX) zoomAt(cam.z * Math.exp(-e.deltaY * (e.ctrlKey ? 0.01 : 0.0015)), p.x, p.y);
+      else { cam.auto = false; cam.x -= e.deltaX; cam.y -= e.deltaY; clampCam(); }
+      applyCam(false);
+      $('#zoomHint', el).classList.add('gone');
+    }, { passive: false });
+    v.addEventListener('dblclick', (e) => { if (!e.target.closest('.d-zoom, .d-end')) { cam.auto = true; refit(true); } });
+    $('#zoom', el).addEventListener('click', (e) => {
+      const b = e.target.closest('[data-z]');
+      if (!b) return;
+      const c = { x: v.clientWidth / 2, y: v.clientHeight / 2 };
+      if (b.dataset.z === 'fit') { cam.auto = true; refit(true); return; }
+      zoomAt(cam.z * (b.dataset.z === 'in' ? 1.35 : 1 / 1.35), c.x, c.y);
+      applyCam(true);
+    });
+  }());
+
+  // The line: rebuilt only when it changes; the open-end targets just toggle.
   function updateLine() {
     const s = state();
-    const box = $('#line', el);
-    const table = $('#table', el);
+    const box = world();
+    const v = view();
+    const empty = s.phase === 'lobby' || !(s.line || []).length;
+    v.classList.toggle('empty', empty);
     if (s.phase === 'lobby') {
       const k = `lobby:${s.code}`;
-      if (ui.lineKey !== k) { ui.lineKey = k; box.innerHTML = `<div class="d-wait"><small>${esc(t('roomCode'))}</small><b>${esc(s.code)}</b></div>`; }
+      if (ui.lineKey !== k) { ui.lineKey = k; cam.W = 0; box.style.transform = ''; box.innerHTML = `<div class="d-wait"><small>${esc(t('roomCode'))}</small><b>${esc(s.code)}</b></div>`; }
       return;
     }
     const line = s.line || [];
     if (!line.length) {
-      ui.shownN = -1; // a new hand: its first tile drops in
+      ui.shownN = -1; // a new hand: its first tile drops in, and the view fits again
       const k = `empty:${s.round}`;
       if (ui.lineKey !== k) {
         ui.lineKey = k;
+        cam.W = 0;
+        cam.auto = true;
+        box.style.transform = '';
         box.innerHTML = `<div class="d-empty">${backHTML('d-h')}${backHTML('d-h')}${backHTML('d-h')}<small>${esc(t('d_lineEmpty'))}</small></div>`;
       }
       return;
     }
-    const cs = getComputedStyle(table);
-    const width = Math.max(120, table.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-    const vmin = Math.min(innerWidth, innerHeight);
-    const sMax = WATCH ? Math.round(vmin * 0.075) : Math.round(Math.min(innerWidth >= 900 ? 46 : 40, width / 8));
-    const maxH = WATCH ? innerHeight * 0.5 : Math.min(innerHeight * 0.42, 420);
-    const { s: size, rows } = layoutLine(line, width, maxH, sMax, WATCH ? 12 : 14);
-    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${size}|${Math.round(width)}`;
+    const size = WATCH ? Math.round(Math.min(innerWidth, innerHeight) * 0.075) : innerWidth >= 900 ? 44 : 38;
+    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${size}`;
     if (ui.lineKey !== k) {
+      const first = !cam.W;
       ui.lineKey = k;
       const newest = line.reduce((m, e) => Math.max(m, e.n), -1);
       const drop = newest > ui.shownN ? newest : null;
       ui.shownN = newest;
-      const rowW = Math.max(...rows.map((r) => r.reduce((w, e) => w + (e.a === e.b ? size : 2 * size) + size * 0.08, 0))) + 2 * size * 1.08;
-      box.innerHTML = `<div class="d-snake" style="--s:${size}px;width:${Math.ceil(rowW)}px">${rows.map((row, ri) => {
-        const rev = ri % 2 === 1;
-        const tiles = row.map((e) => {
-          const dbl = e.a === e.b;
-          const face = rev ? `${e.b}-${e.a}` : `${e.a}-${e.b}`;
-          return tileHTML(face, `${dbl ? '' : 'd-h'} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`);
-        }).join('');
-        const left = ri === 0 ? `<button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>` : '';
-        const right = ri === rows.length - 1 ? `<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button>` : '';
-        return `<div class="d-row ${rev ? 'rev' : ''}">${left}${tiles}${right}</div>`;
-      }).join('')}</div>`;
+      ui.focusN = newest;
+      // Keep the view on the same tiles when one is added on the left (the row grows that way).
+      const anchor = line.find((e) => e.n !== newest);
+      const before = anchor ? tileSpot(anchor.n) : null;
+      const tiles = line.map((e) => tileHTML(`${e.a}-${e.b}`, `${e.a === e.b ? '' : 'd-h'} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`)).join('');
+      box.innerHTML = `<div class="d-row" style="--s:${size}px"><button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>${tiles}<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button></div>`;
       box.querySelectorAll('.d-end').forEach((b) => { b.onclick = () => { if (ui.sel && b.classList.contains('on')) play(ui.sel, b.dataset.side); }; });
+      cam.W = box.firstElementChild.offsetWidth;
+      cam.H = box.firstElementChild.offsetHeight;
+      if (cam.auto || first) { cam.auto = true; fitCam(newest); applyCam(!first); } else {
+        const after = anchor ? tileSpot(anchor.n) : null;
+        if (before && after) cam.x -= (after.x - before.x) * cam.z;
+        reveal(newest);
+        applyCam(true);
+      }
     }
     const sides = ui.sel ? sidesOf(ui.sel) : [];
     box.querySelectorAll('.d-end').forEach((b) => b.classList.toggle('on', sides.includes(b.dataset.side)));
@@ -462,13 +592,13 @@ export function Table(api) {
     updateLine();
   }
 
-  // Re-chunk the snake when the table changes size.
-  const relayout = () => { ui.lineKey = ''; if (state()) updateLine(); };
+  // The board changed size (rotation, window): fit again, or keep the player's view on the board.
+  const relayout = () => { if (state()) refit(false); };
   let ro = null;
   if (typeof ResizeObserver !== 'undefined') {
-    let last = 0;
-    ro = new ResizeObserver(() => { const w = $('#table', el).clientWidth; if (w !== last) { last = w; relayout(); } });
-    ro.observe($('#table', el));
+    let last = '';
+    ro = new ResizeObserver(() => { const v = view(); const k = `${v.clientWidth}x${v.clientHeight}`; if (k !== last) { last = k; relayout(); } });
+    ro.observe(view());
   } else addEventListener('resize', relayout);
   return { el, update, destroy: () => { ro?.disconnect(); removeEventListener('resize', relayout); } };
 }
