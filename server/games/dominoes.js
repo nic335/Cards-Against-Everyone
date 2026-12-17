@@ -133,7 +133,9 @@ class DominoesRoom extends BaseRoom {
       ...extra,
       variant,
       target: TARGETS.includes(Number(s.target)) ? Number(s.target) : this.settings.target,
-      maxPlayers: Math.min(this.seatCap(variant), clampInt(s.maxPlayers, 2, MAX_SEATS, this.settings.maxPlayers)),
+      // Switching the way to play opens (or closes) the seats it allows.
+      maxPlayers: variant !== this.settings.variant ? this.seatCap(variant)
+        : Math.min(this.seatCap(variant), clampInt(s.maxPlayers, 2, MAX_SEATS, this.settings.maxPlayers)),
       mode: ['draw', 'block'].includes(s.mode) ? s.mode : this.settings.mode,
       spinners: SPINNERS.includes(s.spinners) ? s.spinners : this.settings.spinners,
       turnTime: TURN_TIMES.includes(Number(s.turnTime)) ? Number(s.turnTime) : this.settings.turnTime,

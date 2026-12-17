@@ -76,6 +76,23 @@ const gameOf = (s) => s?.game || 'cah';
 const TABLE_GAMES = { president: pres, lastcard, dominoes: dom, gofish: fish };
 const tableGame = (s) => TABLE_GAMES[gameOf(s)] || null;
 const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
+// The title for a game: the site's own name for Cards Against Humanity, the game's name for the others
+// (with the site's name as a small line above it). Every game in GAMES gets it from its game_<id> string.
+const gameTitle = (id) => (id === 'cah' ? t('appName') : t(`game_${id}`));
+function logoHTML(id) {
+  const words = gameTitle(id).split(' ');
+  const main = words.length > 2 ? `${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}` : esc(words.join(' '));
+  return `<h1 class="logo">${id === 'cah' ? '' : `<small class="logo-kicker">${esc(t('appName'))}</small>`}${main}</h1>`;
+}
+// The browser tab says which game is on: the room's, or the one picked on the home screen.
+function syncDocTitle() {
+  const id = state ? gameOf(state) : homeGame.get();
+  const title = id === 'cah' ? t('appName') : `${gameTitle(id)} · ${t('appName')}`;
+  if (document.title !== title) document.title = title;
+  // The TV keeps its header when the host switches games, so its title follows here.
+  document.querySelectorAll('[data-game-title]').forEach((e) => { if (e.textContent !== gameTitle(id)) e.textContent = gameTitle(id); });
+  document.querySelectorAll('[data-game-logo]').forEach((e) => { if (e.dataset.gameLogo !== id) { e.dataset.gameLogo = id; e.innerHTML = logoHTML(id); } });
+}
 const homeGame = {
   get: () => (GAMES.some((g) => g.id === localStorage.getItem('cae.game')) ? localStorage.getItem('cae.game') : 'cah'),
   set: (id) => localStorage.setItem('cae.game', id),
@@ -355,6 +372,7 @@ function render() {
   current.update?.();
   enhanceScrollers(current.el);
   document.body.dataset.screen = key;
+  syncDocTitle();
   document.body.dataset.phase = state?.phase || '';
   reactButton(key);
   effects();
@@ -662,7 +680,6 @@ function devSheet() {
 // ---------- Home ----------
 function Home() {
   const fr = getLang() === 'fr';
-  const words = t('appName').split(' ');
   const game = homeGame.get();
   const fan = game === 'president'
     ? `<div class="fan p-fan">${pres.playingCard('2H')}${pres.playingCard('AS')}${pres.playingCard('3C')}</div>`
@@ -678,7 +695,7 @@ function Home() {
       <div class="lang-toggle"><button data-lang="en">EN</button><button data-lang="fr">FR</button></div>
     </div>
     ${fan}
-    <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+    ${logoHTML(game)}
     <p class="tagline">${esc(game === 'president' ? t('p_tagline') : game === 'lastcard' ? t('l_tagline') : TABLE_GAMES[game]?.tagline ? t(TABLE_GAMES[game].tagline) : t('tagline'))}</p>
     <div class="game-switch" role="group" aria-label="${esc(t('gameSwitch'))}">
       ${GAMES.map((g) => `<button data-game="${g.id}" class="${g.id === game ? 'on' : ''}"><span class="gs-ic">${g.icon}</span>${esc(t(`game_${g.id}`))}</button>`).join('')}
@@ -774,9 +791,8 @@ function Home() {
 
 // ---------- Password (outside visitors, when the host turned it on) ----------
 function Lock() {
-  const words = t('appName').split(' ');
   const el = h(`<div class="screen home lock">
-    <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+    ${logoHTML(homeGame.get())}
     <form class="stack" id="lf">
       <p class="tagline"><b>${esc(t('lockTitle'))}</b><br>${esc(t('lockDesc'))}</p>
       <input class="input" id="pw" type="password" autocomplete="current-password" placeholder="${esc(t('password'))}" required>
@@ -939,7 +955,7 @@ function Lobby() {
     if (isPres) {
       box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3><div class="settings-grid">
         ${tg.settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime })}${common}</div></div>
-        <div class="packs-panel p-rules-col">${tg.rulesHTML({ settings: s })}</div>`;
+        <div class="packs-panel p-rules-col">${tg.rulesHTML(s)}</div>`;
     } else box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
       <div class="settings-grid">
       <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>
@@ -2237,17 +2253,16 @@ function openCreate() {
 
 // ---------- Stream screen (TV / Discord screen share) ----------
 function Stream() {
-  const words = t('appName').split(' ');
   const el = h(`<div class="stream">
     <div class="stream-start" id="start">
       <div class="stream-start-inner">
-        <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
+        <div data-game-logo>${logoHTML(gameOf(state))}</div>
         <button class="btn accent">${esc(t('startShow'))}</button>
         <p class="muted">${esc(t('startShowDesc'))}</p>
       </div>
     </div>
     <header class="st-head">
-      <div class="st-brand"><span class="st-logo"><i></i><i></i></span>${esc(t('appName'))}</div>
+      <div class="st-brand"><span class="st-logo"><i></i><i></i></span><span data-game-title>${esc(gameTitle(gameOf(state)))}</span></div>
       <div class="st-music" id="np"></div>
       <div class="st-round" id="round"></div>
       <div class="st-clock hidden" data-turn-clock></div>

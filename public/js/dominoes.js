@@ -5,6 +5,7 @@ import * as audio from './audio.js';
 import * as fx from './fx.js';
 import { fireworks } from './confetti.js';
 import { $, esc, h, vibrate, avatar, toast, sheet, ICONS } from './ui.js';
+import { isTrain, trainName, hubHTML, layoutHub } from './dominoes-train.js';
 import { chickenBoard } from './dominoes-chicken.js';
 
 export const TURN_TIMES = [0, 15, 20, 30, 45, 60];
@@ -15,17 +16,16 @@ const pipsOf = (tile) => nums(tile).reduce((x, y) => x + y, 0);
 const tileText = (tile) => nums(tile).join('|');
 
 // Pip spots in a 3x3 grid (0 = top left, 8 = bottom right). A 6 runs along the long side of the tile.
-// 7 to 9 fill the same grid; 10 to 12 (double-twelve sets) use a 3x4 grid (class d-half12).
-const PIPS = { 0: [], 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8],
-  7: [0, 2, 3, 4, 5, 6, 8], 8: [0, 1, 2, 3, 5, 6, 7, 8], 9: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
-const PIPS12 = { 10: [0, 1, 2, 3, 5, 6, 8, 9, 10, 11], 11: [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11], 12: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
+// 7 to 9 (Mexican Train's double-twelve set) fill the same grid; 10 to 12 use 3 x 4 spots (class d-q).
+const PIPS = { 0: [], 1: [4], 2: [2, 6], 3: [2, 4, 6], 4: [0, 2, 6, 8], 5: [0, 2, 4, 6, 8], 6: [0, 2, 3, 5, 6, 8], 7: [0, 2, 3, 4, 5, 6, 8], 8: [0, 1, 2, 3, 5, 6, 7, 8], 9: [0, 1, 2, 3, 4, 5, 6, 7, 8] };
 const SIX_ROWS = [0, 1, 2, 6, 7, 8];
+const QUAD = { 10: [0, 1, 2, 3, 5, 6, 8, 9, 10, 11], 11: [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11], 12: [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11] };
 function half(n, horiz) {
-  const big = n > 9;
-  const on = big ? PIPS12[n] || [] : n === 6 && horiz ? SIX_ROWS : PIPS[n] || [];
+  const quad = n >= 10;
+  const on = quad ? QUAD[n] || [] : n === 6 && horiz ? SIX_ROWS : PIPS[n] || [];
   let cells = '';
-  for (let i = 0; i < (big ? 12 : 9); i++) cells += on.includes(i) ? '<i></i>' : '<b></b>';
-  return `<span class="d-half ${big ? 'd-half12' : ''}">${cells}</span>`;
+  for (let i = 0; i < (quad ? 12 : 9); i++) cells += on.includes(i) ? '<i></i>' : '<b></b>';
+  return `<span class="d-half ${quad ? 'd-q' : ''}" data-v="${n}">${cells}</span>`;
 }
 
 // One domino, face up. The first number is drawn first (top, or left with cls "d-h"): pass "5-3" to show the 5 first.
@@ -68,6 +68,11 @@ export function settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime }) { // e
     <div class="setting"><div class="s-label"><b>${esc(t('c_rounds'))}</b><small>${esc(t('c_roundsDesc'))}</small></div>${cycle('cfRounds', [0, 3, 5], (v) => (v ? t('c_roundsN', v) : t('c_roundsAll', (s.cfSet || 9) + 1)))}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('d_turnTime'))}</b><small>${esc(t('d_turnTimeDesc'))}</small></div>${cycle('turnTime', TURN_TIMES, fmtTurnTime)}</div>`;
   }
+  if (s.variant === 'train') {
+    return `${variant}<div class="setting"><div class="s-label"><b>${esc(t('t_rounds'))}</b><small>${esc(t('t_roundsDesc'))}</small></div>${cycle('rounds', [13, 7, 4, 1], (v) => t('t_roundsN', v || 13))}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('maxPlayers'))}</b></div>${stepper('maxPlayers', 2, 8)}</div>
+    <div class="setting"><div class="s-label"><b>${esc(t('d_turnTime'))}</b><small>${esc(t('d_turnTimeDesc'))}</small></div>${cycle('turnTime', TURN_TIMES, fmtTurnTime)}</div>`;
+  }
   return `${variant}<div class="setting"><div class="s-label"><b>${esc(t('d_target'))}</b><small>${esc(t('d_targetDesc'))}</small></div>${cycle('target', TARGETS, (v) => `${v || 100} ${t('d_pts')}`)}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('maxPlayers'))}</b></div>${stepper('maxPlayers', 2, 4)}</div>
     <div class="setting"><div class="s-label"><b>${esc(t('d_mode'))}</b><small>${esc(t('d_modeDesc'))}</small></div>${cycle('mode', ['draw', 'block'], (v) => t(`d_mode_${v || 'draw'}`))}</div>
@@ -75,8 +80,9 @@ export function settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime }) { // e
     <div class="setting"><div class="s-label"><b>${esc(t('d_turnTime'))}</b><small>${esc(t('d_turnTimeDesc'))}</small></div>${cycle('turnTime', TURN_TIMES, fmtTurnTime)}</div>`;
 }
 
-export function rulesHTML(s) {
-  if (s?.settings?.variant === 'chicken' || s?.variant === 'chicken') return `<div class="panel d-rules"><h3>${esc(t('c_rulesTitle'))}</h3><ul>${t('c_rules').map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+export function rulesHTML(settings) {
+  if (settings?.variant === 'chicken') return `<div class="panel d-rules"><h3>${esc(t('c_rulesTitle'))}</h3><ul>${t('c_rules').map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
+  if (settings?.variant === 'train') return `<div class="panel d-rules"><h3>${esc(t('t_rulesTitle'))}</h3><ul>${t('t_rules').map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
   return `<div class="panel d-rules"><h3>${esc(t('d_rulesTitle'))}</h3><ul>${t('d_rules').map((r) => `<li>${esc(r)}</li>`).join('')}</ul></div>`;
 }
 
@@ -88,13 +94,16 @@ export function effects(state, p, { WATCH }) {
   if (state.phase !== p.phase || state.round !== p.round) {
     if (state.phase === 'playing' && (p.phase !== 'playing' || state.round !== p.round)) {
       audio.sfx('shuffle'); audio.sfx('deal');
-      if (!WATCH) fx.banner(`<small>${esc(t('d_handN', state.round))}</small><b>${esc(t('d_shuffled'))}</b>`, { kind: 'round', ms: 1500 });
+      if (isTrain(state)) fx.banner(`<small>${esc(t('t_roundN', state.round, state.settings.rounds || 13))}</small><b>${esc(t('t_engine', state.train?.engine ?? 12))}</b>`, { kind: 'round', ms: 1700 });
+      else if (!WATCH) fx.banner(`<small>${esc(t('d_handN', state.round))}</small><b>${esc(t('d_shuffled'))}</b>`, { kind: 'round', ms: 1500 });
     }
     if ((state.phase === 'roundEnd' || state.phase === 'gameOver') && state.results && p.phase === 'playing') {
       const r = state.results;
       const won = !!meId && r.winnerId === meId;
       const inHand = r.hands.some((x) => x.playerId === meId);
-      if (r.reason === 'domino') {
+      if (r.low) {
+        fx.banner(`<small>${esc(r.reason === 'domino' ? t('t_wentOut', name(r.winnerId)) : t('t_blocked'))}</small><b>${esc(r.reason === 'domino' ? t('d_domino') : t('d_blockedTitle'))}</b>`, { kind: r.reason === 'domino' ? 'win' : 'round', ms: 1900 });
+      } else if (r.reason === 'domino') {
         fx.banner(`<small>${esc(name(r.winnerId))}</small><b>${esc(t('d_domino'))}</b>`, { kind: 'win', ms: 1900 });
       } else {
         fx.banner(`<small>${esc(r.winnerId ? t('d_fewestPips', name(r.winnerId)) : t('d_noPoints'))}</small><b>${esc(t('d_blockedTitle'))}</b>`, { kind: 'round', ms: 1900 });
@@ -170,13 +179,14 @@ export function Table(api) {
   const me = () => state().me;
   const nameOf = (id) => state().players.find((p) => p.id === id)?.name || '?';
   const myTurn = () => state().phase === 'playing' && !!me() && state().turn === me().id;
-  // Something is on the table (Chicken Foot starts with its double already in the middle).
-  const started = () => !!(state().cf?.center || state().line?.length);
   const sidesOf = (tile) => (myTurn() ? me().plays?.find((x) => x.tile === tile)?.sides || [] : []);
   // The open number at an end ('left', 'right' or a branch tip like '12u').
-  const endVal = (side) => { const s = state(); if (s.cf) return s.cf.branches.find((b) => b.id === side)?.v; return side === 'left' ? s.ends?.left : side === 'right' ? s.ends?.right : (s.arms || []).find((m) => m.id === side)?.v; };
+  const train = () => isTrain(state());
+  // Classic: the line is empty until someone leads. Mexican Train always has its station.
+  const noLine = () => !train() && !state().cf?.center && !state().line?.length; // Chicken Foot starts with its double down
+  const endVal = (side) => { const s = state(); if (s.cf) return s.cf.branches.find((b) => b.id === side)?.v; if (isTrain(s)) return s.train?.trains.find((x) => x.id === side)?.v; return side === 'left' ? s.ends?.left : side === 'right' ? s.ends?.right : (s.arms || []).find((m) => m.id === side)?.v; };
   // One end per open number: playing on two ends that show the same number is the same move for the hand.
-  const choicesOf = (tile) => { const seen = new Set(); return sidesOf(tile).filter((x) => { const v = endVal(x); if (seen.has(v)) return false; seen.add(v); return true; }); };
+  const choicesOf = (tile) => { if (train()) return sidesOf(tile); const seen = new Set(); return sidesOf(tile).filter((x) => { const v = endVal(x); if (seen.has(v)) return false; seen.add(v); return true; }); };
 
   $('#leave', el)?.addEventListener('click', leaveGame);
   $('#scores', el).onclick = standings;
@@ -185,13 +195,19 @@ export function Table(api) {
   function standings() {
     const s = state();
     const target = s.settings.target || 100;
-    const chicken = s.variant === 'chicken';
-    if (chicken) {
+    if (s.variant === 'chicken') {
       const rows = [...s.players].sort((a, b) => a.score - b.score).map((p, i) => `<div class="score-row ${p.connected ? '' : 'muted'}">
         ${avatar(p.name)}<span class="n">${i === 0 && p.score < Math.max(...s.players.map((x) => x.score)) ? '👑 ' : ''}${esc(p.name)}${p.id === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
         <span class="pts">${p.score}</span></div>`).join('');
       sheet(`<h3>${esc(t('scores'))}</h3><p class="muted" style="font-size:13px;margin:0 0 4px">${esc(t('c_handOf', s.round || 1, s.rounds || 10))} · ${esc(t('c_setN', s.settings.cfSet || 9))}</p>
-        ${rows}<p class="muted" style="font-size:12.5px">${esc(t('c_pointsHow'))}</p>${rulesHTML(s)}`);
+        ${rows}<p class="muted" style="font-size:12.5px">${esc(t('c_pointsHow'))}</p>${rulesHTML(s.settings)}`);
+      return;
+    }
+    if (isTrain(s)) {
+      const rows = [...s.players].sort((a, b) => a.score - b.score).map((p) => `<div class="score-row ${p.connected ? '' : 'muted'}">
+        ${avatar(p.name)}<span class="n">${esc(p.name)}${p.id === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span><span class="pts">${p.score}</span></div>`).join('');
+      sheet(`<h3>${esc(t('scores'))}</h3><p class="muted" style="font-size:13px;margin:0 0 4px">${esc(t('t_roundN', s.round || 1, s.settings.rounds || 13))} · ${esc(t('t_lowWins'))}</p>
+        ${rows}<p class="muted" style="font-size:12.5px">${esc(t('t_pointsHow'))}</p>${rulesHTML(s.settings)}`);
       return;
     }
     const rows = [...s.players].sort((a, b) => b.score - a.score).map((p) => `<div class="score-row ${p.connected ? '' : 'muted'}">
@@ -199,7 +215,7 @@ export function Table(api) {
         <span class="d-prog"><i style="width:${Math.min(100, (p.score / target) * 100).toFixed(1)}%"></i></span></span>
       <span class="pts">${p.score}</span></div>`).join('');
     sheet(`<h3>${esc(t('scores'))}</h3><p class="muted" style="font-size:13px;margin:0 0 4px">${esc(t('d_targetLine', target))} · ${esc(t(`d_mode_${s.settings.mode || 'draw'}`))}</p>
-      ${rows}<p class="muted" style="font-size:12.5px">${esc(t('d_pointsHow'))}</p>${rulesHTML(s)}`);
+      ${rows}<p class="muted" style="font-size:12.5px">${esc(t('d_pointsHow'))}</p>${rulesHTML(s.settings)}`);
   }
 
   // Seats: everyone else, in turn order starting after me (the TV shows everyone).
@@ -230,7 +246,7 @@ export function Table(api) {
   function updateBone() {
     const s = state();
     const box = $('#bone', el);
-    const show = (s.phase === 'playing' || s.phase === 'roundEnd') && ((s.settings.mode || 'draw') === 'draw' || s.variant === 'chicken');
+    const show = (s.phase === 'playing' || s.phase === 'roundEnd') && ((s.settings.mode || 'draw') === 'draw' || isTrain(s) || s.variant === 'chicken');
     box.classList.toggle('hidden', !show);
     $('#table', el).classList.toggle('has-bone', show);
     const html = show ? `<div class="d-stack">${Array.from({ length: Math.min(3, s.boneyard) }, () => backHTML('d-h')).join('')}</div>
@@ -498,14 +514,15 @@ export function Table(api) {
     const s = state();
     const box = world();
     const v = view();
-    const empty = s.phase === 'lobby' || !(s.line || []).length && !s.cf?.center;
+    if (s.phase !== 'lobby' && isTrain(s) && s.train) { updateHub(); return; }
+    if (s.phase !== 'lobby' && s.cf?.center) { v.classList.remove('empty'); chickenLine(s); return; }
+    const empty = s.phase === 'lobby' || !(s.line || []).length;
     v.classList.toggle('empty', empty);
     if (s.phase === 'lobby') {
       const k = `lobby:${s.code}`;
       if (ui.lineKey !== k) { ui.lineKey = k; cam.W = 0; box.style.transform = ''; box.innerHTML = `<div class="d-wait"><small>${esc(t('roomCode'))}</small><b>${esc(s.code)}</b></div>`; }
       return;
     }
-    if (s.cf?.center) { chickenLine(s); return; }
     const line = s.line || [];
     if (!line.length) {
       ui.shownN = -1; // a new hand: its first tile drops in, and the view fits again
@@ -542,6 +559,43 @@ export function Table(api) {
         const after = anchor ? tileSpot(anchor.n) : null;
         if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
         reveal(newest);
+        applyCam(true);
+      }
+    }
+    const sides = ui.sel ? sidesOf(ui.sel) : [];
+    box.querySelectorAll('.d-end').forEach((b) => b.classList.toggle('on', sides.includes(b.dataset.side)));
+  }
+
+  // Mexican Train: the station and its trains on the same zoomable board.
+  function updateHub() {
+    const s = state();
+    const box = world();
+    view().classList.remove('empty');
+    $('#map', el).classList.add('hidden');
+    const size = WATCH ? Math.round(Math.min(innerWidth, innerHeight) * 0.06) : innerWidth >= 900 ? 38 : 32;
+    ui.size = size;
+    const trains = s.train.trains;
+    const placed = trains.flatMap((tr) => tr.tiles);
+    const k = `hub|${s.round}|${trains.map((tr) => `${tr.id}:${tr.tiles.length}:${tr.open ? 1 : 0}`).join(',')}|${s.train.doubleOpen}|${s.turn}|${size}`;
+    if (ui.lineKey !== k) {
+      const first = !cam.W || !ui.lineKey.startsWith(`hub|${s.round}|`);
+      ui.lineKey = k;
+      const newest = placed.reduce((m, e) => Math.max(m, e.n), -1);
+      const drop = newest > ui.shownN && !first ? newest : null;
+      ui.shownN = newest;
+      ui.focusN = newest;
+      const anchor = placed.find((e) => e.n !== newest);
+      const before = anchor ? tileSpot(anchor.n) : null;
+      box.innerHTML = hubHTML(s, size, drop, tileHTML);
+      layoutHub(box.firstElementChild, size);
+      box.querySelectorAll('.d-end').forEach((b) => { b.onclick = () => { if (ui.sel && b.classList.contains('on')) play(ui.sel, b.dataset.side); }; });
+      cam.W = box.firstElementChild.offsetWidth;
+      cam.H = box.firstElementChild.offsetHeight;
+      if (first) cam.auto = true;
+      if (cam.auto) { fitCam(newest); applyCam(!first); } else {
+        const after = anchor ? tileSpot(anchor.n) : null;
+        if (before && after) { cam.x -= (after.x - before.x) * cam.z; cam.y -= (after.y - before.y) * cam.z; }
+        if (newest >= 0) reveal(newest);
         applyCam(true);
       }
     }
@@ -606,16 +660,31 @@ export function Table(api) {
     if (s.phase === 'lobby') return [t('waitingHost'), ''];
     if (s.phase !== 'playing') return ['', ''];
     if (s.awayEndsIn != null) return [t('d_away', nameOf(s.turn)), ''];
+    if (train() && s.train) {
+      const dbl = s.train.doubleOpen;
+      if (myTurn()) {
+        const m = me();
+        const lastMine = (s.log || []).slice(-1)[0];
+        if (dbl && lastMine?.playerId === m.id && lastMine.kind === 'play') return [t('t_coverYours'), 'czar'];
+        if (dbl) return [t('t_coverDouble', trainName(s, dbl)), 'czar'];
+        if (m.plays?.length) return [t('t_yourTurn'), 'czar'];
+        if (m.canDraw) return [t('d_mustDraw'), 'czar'];
+        if (m.canPass) return [t('t_mustPass'), 'czar'];
+        return [t('t_yourTurn'), 'czar'];
+      }
+      if (dbl) return [t('t_coverWait', nameOf(s.turn), trainName(s, dbl)), ''];
+      return [t('d_turnOf', nameOf(s.turn)), ''];
+    }
     if (myTurn()) {
       const m = me();
-      if (!started()) return [t('d_youLead'), 'czar'];
+      if (noLine()) return [t('d_youLead'), 'czar'];
       if (s.cf?.need && m.plays?.length) return [t(s.cf.need.from === 'c' ? 'c_yourSpoke' : 'c_yourToe', s.cf.need.v, s.cf.need.left), 'czar'];
       if (m.plays?.length) return [t('d_yourTurn'), 'czar'];
       if (m.canDraw) return [t('d_mustDraw'), 'czar'];
       if (m.canPass) return [t('d_mustPass'), 'czar'];
       return [t('d_yourTurn'), 'czar'];
     }
-    if (!started()) return [t('d_leads', nameOf(s.turn)), ''];
+    if (noLine()) return [t('d_leads', nameOf(s.turn)), ''];
     if (s.cf?.need) return [t(s.cf.need.from === 'c' ? 'c_spokesLeft' : 'c_toesLeft', nameOf(s.turn), s.cf.need.v, s.cf.need.left), ''];
     return [t('d_turnOf', nameOf(s.turn)), ''];
   }
@@ -637,24 +706,53 @@ export function Table(api) {
     const panel = $('#panel', el);
     let html = '';
     let k = '';
-    if ((s.phase === 'roundEnd' || s.phase === 'gameOver') && s.results) {
+    if ((s.phase === 'roundEnd' || s.phase === 'gameOver') && s.results?.penalty) {
+      // Chicken Foot: every hand's leftover pips are added to its total (0|0 counts 50).
       const r = s.results;
       k = `r:${s.round}:${s.phase}:${s.gameWinnerId || ''}`;
-      const pen = !!r.penalty;
+      const title = r.reason === 'domino' ? t('d_domino') : t('d_blockedTitle');
+      const meWon = !!s.me && r.winnerId === s.me.id;
+      const sum = r.reason === 'domino' ? (meWon ? t('d_youDomino') : t('d_dominoBy', nameOf(r.winnerId)))
+        : r.winnerId ? (meWon ? t('d_youBlockedWin') : t('d_blockedWin', nameOf(r.winnerId))) : t('d_blockedTie');
+      const hands = [...r.hands].sort((a, b) => a.pips - b.pips);
+      html = `<div class="panel d-results ${r.reason}"><h3>${esc(t('c_handOf', s.round, s.rounds || 10))} · ${esc(title)}</h3>
+        <p class="d-res-sum">${esc(sum)}</p>
+        ${s.phase === 'gameOver' && s.gameWinnerId ? `<p class="d-res-sum d-champ">🏆 ${esc((s.gameWinnerId === s.me?.id ? t('d_youWonGame') : t('d_gameWon', nameOf(s.gameWinnerId))))}</p>` : ''}
+        ${hands.map((x, i) => `<div class="d-res ${x.playerId === r.winnerId ? 'win' : ''}" style="animation-delay:${i * 0.12}s">${avatar(x.name)}
+          <span class="n">${esc(x.name)}${x.playerId === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
+          <span class="d-res-tiles">${x.tiles.length ? x.tiles.map((tl) => tileHTML(tl, 'd-h')).join('') : '<span class="muted">—</span>'}</span>
+          <span class="d-res-pips">${esc(t('d_pips', x.pips))}</span>${x.pips ? `<span class="pts cf-pen">+${x.pips}</span>` : ''}</div>`).join('')}
+        <p class="muted cf-pen-how">${esc(t('c_penaltyHow'))}</p></div>`;
+    } else if ((s.phase === 'roundEnd' || s.phase === 'gameOver') && s.results?.low) {
+      const r = s.results;
+      k = `r:${s.round}:${s.phase}:${s.gameWinnerId || ''}`;
+      const meWon = !!s.me && r.winnerId === s.me.id;
+      const sum = r.reason === 'domino' ? (meWon ? t('t_youWentOut') : t('t_wentOut', nameOf(r.winnerId))) : t('t_blocked');
+      const total = (id) => s.players.find((p) => p.id === id)?.score ?? 0;
+      const hands = [...r.hands].sort((a, b) => a.pips - b.pips);
+      html = `<div class="panel d-results ${r.reason}"><h3>${esc(t('t_roundN', s.round, s.settings.rounds || 13))} · ${esc(r.reason === 'domino' ? t('d_domino') : t('d_blockedTitle'))}</h3>
+        <p class="d-res-sum">${esc(sum)}</p>
+        ${s.phase === 'gameOver' && s.gameWinnerId ? `<p class="d-res-sum d-champ">🏆 ${esc(s.gameWinnerId === s.me?.id ? t('t_youGameLow') : t('t_gameLow', nameOf(s.gameWinnerId)))}</p>` : ''}
+        ${hands.map((x, i) => `<div class="d-res ${x.playerId === r.winnerId ? 'win' : ''}" style="animation-delay:${i * 0.12}s">${avatar(x.name)}
+          <span class="n">${esc(x.name)}${x.playerId === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
+          <span class="d-res-tiles">${x.tiles.length ? x.tiles.map((tl) => tileHTML(tl, 'd-h')).join('') : '<span class="muted">—</span>'}</span>
+          <span class="d-res-pips">${esc(t('t_added', x.pips))}</span><span class="pts">${total(x.playerId)}</span></div>`).join('')}</div>`;
+    } else if ((s.phase === 'roundEnd' || s.phase === 'gameOver') && s.results) {
+      const r = s.results;
+      k = `r:${s.round}:${s.phase}:${s.gameWinnerId || ''}`;
       const title = r.reason === 'domino' ? t('d_domino') : t('d_blockedTitle');
       const meWon = !!s.me && r.winnerId === s.me.id;
       const sum = r.reason === 'domino' ? (meWon ? t('d_youDomino') : t('d_dominoBy', nameOf(r.winnerId)))
         : r.winnerId ? (meWon ? t('d_youBlockedWin') : t('d_blockedWin', nameOf(r.winnerId))) : t('d_blockedTie');
       const hands = [...r.hands].sort((a, b) => (a.playerId === r.winnerId ? -1 : b.playerId === r.winnerId ? 1 : a.pips - b.pips));
-      const gainOf = (x) => (pen ? (x.pips ? `<span class="pts cf-pen">+${x.pips}</span>` : '') : x.playerId === r.winnerId ? `<span class="pts">+${r.gained}</span>` : '');
       html = `<div class="panel d-results ${r.reason}"><h3>${esc(t('d_handOver', s.round))} · ${esc(title)}</h3>
-        <p class="d-res-sum">${esc(sum)}${!pen && r.winnerId && r.gained ? ` <b class="d-gain">+${r.gained}</b>` : ''}</p>
+        <p class="d-res-sum">${esc(sum)}${r.winnerId && r.gained ? ` <b class="d-gain">+${r.gained}</b>` : ''}</p>
         ${s.phase === 'gameOver' && s.gameWinnerId ? `<p class="d-res-sum d-champ">🏆 ${esc((s.gameWinnerId === s.me?.id ? t('d_youWonGame') : t('d_gameWon', nameOf(s.gameWinnerId))))}</p>` : ''}
         ${hands.map((x, i) => `<div class="d-res ${x.playerId === r.winnerId ? 'win' : ''}" style="animation-delay:${i * 0.12}s">${avatar(x.name)}
           <span class="n">${esc(x.name)}${x.playerId === s.me?.id ? ` <span class="muted">(${esc(t('you'))})</span>` : ''}</span>
           <span class="d-res-tiles">${x.tiles.length ? x.tiles.map((tl) => tileHTML(tl, 'd-h')).join('') : '<span class="muted">—</span>'}</span>
           <span class="d-res-pips">${esc(t('d_pips', x.pips))}</span>
-          ${gainOf(x)}</div>`).join('')}${pen ? `<p class="muted cf-pen-how">${esc(t('c_penaltyHow'))}</p>` : ''}</div>`;
+          ${x.playerId === r.winnerId ? `<span class="pts">+${r.gained}</span>` : ''}</div>`).join('')}</div>`;
     }
     if (panel.dataset.k !== k) { panel.dataset.k = k; panel.innerHTML = html; }
   }
@@ -665,7 +763,7 @@ export function Table(api) {
     if (ui.sel === tile) {
       // A second tap plays it when there's only one way to.
       const sides = choicesOf(tile);
-      if (sides.length && (!started() || sides.length === 1)) { play(tile, sides[0] || 'left'); return; }
+      if (sides.length && (noLine() || sides.length === 1)) { play(tile, sides[0] || 'left'); return; }
       ui.sel = null;
     } else ui.sel = tile;
     vibrate(8);
@@ -715,13 +813,14 @@ export function Table(api) {
         aKey = `play:${ui.sel}:${sides.map((x) => `${x}=${endVal(x)}`).join(',')}:${m.canDraw}:${m.canPass}:${s.line?.length || 0}:${s.boneyard}:${m.hand.length}:${s.moveNo}`;
         if (m.canDraw) aHtml = `<button class="btn accent" data-draw>${esc(t('d_draw'))} · ${s.boneyard}</button>`;
         else if (m.canPass) aHtml = `<button class="btn accent" data-pass>${esc(t('d_pass'))}</button>`;
-        else if (!started()) aHtml = `<button class="btn ${sides.length ? 'accent' : 'primary'}" data-play="left" ${sides.length ? '' : 'disabled'}>${esc(t('d_play'))}</button>`;
+        else if (noLine()) aHtml = `<button class="btn ${sides.length ? 'accent' : 'primary'}" data-play="left" ${sides.length ? '' : 'disabled'}>${esc(t('d_play'))}</button>`;
+        else if (sides.length >= 2 && train()) aHtml = sides.map((x) => `<button class="btn accent" data-play="${esc(x)}">${esc(trainName(s, x))}</button>`).join('');
         else if (sides.length >= 2) {
           const arrow = { left: '← ', right: '' };
           aHtml = sides.map((x) => `<button class="btn accent" data-play="${x}">${arrow[x] ?? (s.cf ? '' : x.endsWith('u') ? '↑ ' : '↓ ')}${esc(t('d_playOn', endVal(x)))}${x === 'right' ? ' →' : ''}</button>`).join('');
         } else if (sides.length === 1) aHtml = `<button class="btn accent" data-play="${sides[0]}">${esc(t('d_play'))}</button>`;
         else aHtml = `<button class="btn primary" disabled>${esc(t('d_play'))}</button>`;
-        hintText = !started() ? t('d_hintLead') : m.plays?.length ? (sides.length >= 2 ? t('d_hintSide') : t('d_hintPick')) : m.canDraw ? t('d_hintDraw') : s.cf && s.boneyard ? t('c_hintPass') : t('d_hintPass');
+        hintText = noLine() ? t('d_hintLead') : m.plays?.length ? (sides.length >= 2 ? t(train() ? 't_hintSide' : 'd_hintSide') : t('d_hintPick')) : m.canDraw ? t('d_hintDraw') : t(train() ? 't_hintPass' : s.cf && s.boneyard ? 'c_hintPass' : 'd_hintPass');
       } else hintText = t('d_tilesLeft', m.hand.length);
     } else if (s.phase === 'roundEnd') {
       const isHost = s.hostId === s.me.id;
@@ -735,7 +834,7 @@ export function Table(api) {
       aKey = `next:${s.round}:${isHost}:${nextOk}`;
       aHtml = `<div style="display:flex;flex-direction:column;align-items:center;gap:10px;flex:1">
         <div class="timer-bar"><i style="animation-duration:${secs}s"></i></div>
-        ${isHost ? `<button class="btn primary" data-next style="min-width:200px" ${nextOk ? '' : 'disabled'}>${esc(t('d_nextHand'))}</button>` : `<small class="muted">${esc(t('d_nextSoon'))}</small>`}</div>`;
+        ${isHost ? `<button class="btn primary" data-next style="min-width:200px" ${nextOk ? '' : 'disabled'}>${esc(t(train() ? 't_nextRound' : 'd_nextHand'))}</button>` : `<small class="muted">${esc(t(train() ? 't_nextSoon' : 'd_nextSoon'))}</small>`}</div>`;
     }
     if (hint.textContent !== hintText) hint.textContent = hintText;
     if (actions.dataset.k !== aKey) {
@@ -763,6 +862,8 @@ export function Table(api) {
     const s = state();
     $('#round', el).innerHTML = s.variant === 'chicken'
       ? `${esc(t('c_handOf', s.round || 1, s.rounds || 10))}<small>${esc(t('c_name'))}${s.cf ? ` · ${esc(t('c_startDouble', s.cf.start))}` : ''}</small>`
+      : isTrain(s)
+      ? `${esc(t('t_roundN', s.round || 1, s.settings.rounds || 13))}<small>${esc(t('d_variant_train'))}${s.train ? ` · ${esc(t('t_engine', s.train.engine))}` : ''}</small>`
       : `${esc(t('d_handN', s.round || 1))}<small>${esc(t('d_gameName'))} · ${esc(t('d_targetShort', s.settings.target || 100))}</small>`;
     const mine = s.players.find((p) => p.id === s.me?.id);
     const pill = $('#scores', el);
@@ -775,6 +876,7 @@ export function Table(api) {
     if (!s) return;
     const pk = `${s.phase}:${s.round}`;
     if (pk !== ui.phaseKey) { ui.phaseKey = pk; ui.sel = null; }
+    el.classList.toggle('d-colors', isTrain(s) || (s.variant === 'chicken' && s.settings.cfSet === 12)); // coloured pips for double-twelve sets
     updateTop();
     updateSeats();
     $('#table', el).classList.toggle('ended', s.phase === 'roundEnd' || s.phase === 'gameOver');

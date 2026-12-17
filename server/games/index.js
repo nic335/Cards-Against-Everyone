@@ -32,7 +32,7 @@ const GAMES = {
   },
   dominoes: {
     Room: DominoesRoom,
-    maxSeats: 4,
+    maxSeats: 8, // Mexican Train; the classic game seats 4
     drive: (room, onChange) => room.driveBots(onChange),
     adopt: (room, old) => (old.id === 'rando' || (old.isBot && room.players.size >= 4) ? null : room.adoptPlayer(old)), // 4 seats: extra bots stay behind
   },
