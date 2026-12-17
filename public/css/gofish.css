@@ -244,3 +244,4 @@ body.fx-calm .f-bubble { animation: fade .3s both; }
 .f-tv .f-over .f-results { margin: 0; }
 .f-tv .f-res { padding: calc(var(--u) * .7) 0; gap: calc(var(--u) * 1.2); }
 .f-tv .f-res .pts { font-size: calc(var(--u) * 2.4); }
+.f-hand-area .hand-actions { max-width: 560px; margin: 0 auto; }
