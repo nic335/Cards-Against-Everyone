@@ -364,6 +364,14 @@ function effects() {
   } else if (state.phase === 'playing' && state.submissionCount > p.submissionCount) {
     audio.sfx(WATCH ? 'deal' : 'tap');
   }
+  // The judge dropped out: say what happened instead of silently moving on.
+  const n = state.notice;
+  if (n && JSON.stringify(n) !== JSON.stringify(p.notice)) {
+    const msg = n.kind === 'judgeHandoff' ? (meId && state.czarId === meId ? t('noticeYouJudge', n.name) : t('noticeJudgeHandoff', n.name, n.to))
+      : n.kind === 'judgeGone' ? t('noticeJudgeGone', n.name) : t('noticeNotEnough');
+    toast(msg);
+    if (n.kind === 'judgeHandoff' && state.czarId === meId) { audio.sfx('czar'); vibrate([30, 60, 30]); }
+  }
   if (state.phase === 'judging' && p.phase === 'playing') {
     audio.sfx('submitDone');
     if (state.czarId === meId) vibrate([40, 40, 40]);
@@ -916,7 +924,7 @@ function Game() {
     }
     if (state.phase === 'judging') {
       if (isCzar()) return [state.submissions.some((s) => !s.revealed) ? t('tapToReveal') : t('tapToPick'), 'czar', recap];
-      return [t('czarIsJudging', nameOf(state.czarId)), '', recap];
+      return [state.czarAwayEndsIn != null ? t('czarAway', nameOf(state.czarId)) : t('czarIsJudging', nameOf(state.czarId)), '', recap];
     }
     if (state.winner) {
       if (!revealReady()) return [t('andTheWinnerIs'), 'suspense'];
@@ -2219,7 +2227,7 @@ function Stream() {
     const focus = ph === 'judging' ? state.focusSub : ready ? state.winner?.submissionId : null;
     const sub = state.submissions.find((s) => s.id === focus);
     black($('#sb', el), sub?.cards ? sub.cards.map((c) => c.text) : null);
-    if (ph === 'judging') status(t('czarIsJudging', nameOf(state.czarId)), '', state.lastWinner ? t('lastRoundWon', state.lastWinner.name) : '');
+    if (ph === 'judging') status(state.czarAwayEndsIn != null ? t('czarAway', nameOf(state.czarId)) : t('czarIsJudging', nameOf(state.czarId)), '', state.lastWinner ? t('lastRoundWon', state.lastWinner.name) : '');
     else if (!ready) status(t('andTheWinnerIs'), 'suspense');
     else status(t('wins', state.winner?.name || '?'), 'czar', quipFor(state));
     const subs = $('#subs', el);

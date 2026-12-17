@@ -1431,3 +1431,102 @@ test('hall of fame: judged rounds are recorded with names, and the pack view lis
   const players = await (await fetch(`${URL}/api/players`)).json();
   assert.ok(Array.isArray(players.rounds) && typeof players.since === 'number');
 });
+
+// A judge whose phone locks (or who loses signal) used to have the round thrown away 25 s later,
+// even once every card was in: a new prompt appeared and nobody had judged.
+test('judge drops out: the round waits for them, then another player judges the same cards', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  const room = new Room('AWAY', 'en', () => {});
+  const ps = ['A', 'B', 'C', 'D'].map((n) => room.addPlayer(n));
+  room.updateSettings(ps[0].id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(ps[0].id);
+  room.syncTurnTimer();
+  const czar = room.czarId;
+  const others = ps.filter((p) => p.id !== czar);
+  room.setConnected(czar, false); // phone locked while the others pick
+  room.syncTurnTimer();
+  t.mock.timers.tick(60000); // a slow table: the judge being away costs nothing while cards are played
+  assert.strictEqual(room.phase, 'playing');
+  assert.strictEqual(room.round, 1);
+  for (const p of others) room.submit(p.id, p.hand.slice(0, room.black.pick).map((c) => c.id));
+  room.syncTurnTimer();
+  assert.strictEqual(room.phase, 'judging');
+  assert.strictEqual(room.viewFor(others[0].id).czarAwayEndsIn, 45000, 'everyone sees the room waiting for the judge');
+
+  // Back in time: same judge, same round, nothing lost.
+  t.mock.timers.tick(30000);
+  room.setConnected(czar, true);
+  room.syncTurnTimer();
+  t.mock.timers.tick(60000);
+  assert.deepStrictEqual([room.phase, room.round, room.czarId, room.submissions.length], ['judging', 1, czar, 3]);
+  assert.strictEqual(room.viewFor(others[0].id).czarAwayEndsIn, null);
+
+  // Gone for good: the next player judges the cards on the table; their own card goes back to their hand.
+  room.setConnected(czar, false);
+  room.syncTurnTimer();
+  t.mock.timers.tick(44000);
+  assert.strictEqual(room.czarId, czar);
+  t.mock.timers.tick(1000);
+  assert.strictEqual(room.phase, 'judging', 'judging is never skipped');
+  assert.strictEqual(room.round, 1);
+  const judge = room.players.get(room.czarId);
+  assert.notStrictEqual(judge.id, czar);
+  assert.ok(judge.connected);
+  assert.strictEqual(room.submissions.length, 2);
+  assert.ok(!room.submissions.some((s) => s.playerId === judge.id));
+  assert.strictEqual(judge.hand.length, room.settings.handSize);
+  const notice = room.viewFor(others[0].id).notice;
+  assert.deepStrictEqual([notice.kind, notice.to], ['judgeHandoff', judge.name]);
+  for (const s of room.submissions) room.reveal(judge.id, s.id);
+  room.pickWinner(judge.id, room.submissions[0].id);
+  assert.strictEqual(room.phase, 'roundEnd');
+  assert.ok(room.winner);
+  room.destroy();
+});
+
+test('judge drops out with too few cards left, or leaves: never a silent new round', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  // Three players: passing the role would leave one card, so the round is cancelled, and everyone is told.
+  const room = new Room('AWA3', 'en', () => {});
+  const ps = ['A', 'B', 'C'].map((n) => room.addPlayer(n));
+  room.updateSettings(ps[0].id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.start(ps[0].id);
+  const czar = room.players.get(room.czarId);
+  for (const p of ps.filter((p) => p !== czar)) room.submit(p.id, p.hand.slice(0, room.black.pick).map((c) => c.id));
+  room.setConnected(czar.id, false);
+  room.syncTurnTimer();
+  t.mock.timers.tick(45000);
+  assert.deepStrictEqual([room.phase, room.round], ['playing', 2]);
+  const notice = room.viewFor(ps[0].id).notice;
+  assert.deepStrictEqual([notice.kind, notice.name], ['judgeGone', czar.name]);
+  assert.ok(ps.filter((p) => p !== czar).every((p) => p.hand.length === room.settings.handSize), 'cards came back');
+  room.destroy();
+
+  // Four players, the judge leaves the room while judging: the next player takes over.
+  const r2 = new Room('AWA4', 'en', () => {});
+  const qs = ['A', 'B', 'C', 'D'].map((n) => r2.addPlayer(n));
+  r2.updateSettings(qs[0].id, { ...r2.settings, packs: ['en-base'], blanks: 0 });
+  r2.start(qs[0].id);
+  const leaving = r2.czarId;
+  const seat = r2.order.indexOf(leaving);
+  for (const p of qs.filter((p) => p.id !== leaving)) r2.submit(p.id, p.hand.slice(0, r2.black.pick).map((c) => c.id));
+  r2.removePlayer(leaving);
+  assert.deepStrictEqual([r2.phase, r2.round, r2.submissions.length], ['judging', 1, 2]);
+  assert.strictEqual(r2.czarId, r2.order[seat % r2.order.length], 'the next seat judges');
+  r2.destroy();
+});
+
+test('a player who dropped out in the lobby keeps their seat once the game started', (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout', 'Date'] });
+  const { Room } = require('../server/game');
+  const room = new Room('SEAT', 'en', () => {});
+  const ps = ['A', 'B', 'C', 'D'].map((n) => room.addPlayer(n));
+  room.updateSettings(ps[0].id, { ...room.settings, packs: ['en-base'], blanks: 0 });
+  room.setConnected(ps[3].id, false);
+  room.start(ps[0].id);
+  t.mock.timers.tick(130000);
+  assert.ok(room.players.has(ps[3].id));
+  room.destroy();
+});

@@ -15,7 +15,10 @@ const ROUND_END_DELAY = 8000;
 // The winner screen can't be skipped ("Next round") before this many ms, so a judge's double tap on
 // "Pick winner" (the "Next round" button takes its place) or an early host tap can't hide who won.
 const MIN_REVEAL = Number(process.env.MIN_REVEAL_MS ?? 5000);
-const CZAR_GRACE = 25000;
+// How long the room waits, once every card is in, for a judge who dropped out (phone locked, app
+// closed, lost signal) to come back. After that the judge role passes to the next player; the
+// cards already played stay on the table. See syncCzarWait().
+const CZAR_GRACE = Number(process.env.CZAR_GRACE_MS ?? 45000);
 // Time limits a room can pick, in seconds (0 = no limit): settings.playTime for playing cards,
 // settings.judgeTime for the czar to pick a winner. See syncTurnTimer().
 const TURN_TIMES = [0, 30, 45, 60, 90, 120, 180, 300];
@@ -113,6 +116,7 @@ class Room {
     this.nextCardId = 1;
     this.dumpVotes = new Set(); // players who voted for a Dump & Trade
     this.lastDump = 0; // round of the last Dump & Trade (0 = none yet)
+    this.notice = null;
     this.dumpCount = 0;
     for (const p of this.players.values()) { p.score = 0; p.hand = []; p.submitted = null; }
   }
@@ -180,7 +184,10 @@ class Room {
     clearTimeout(this.timers[`drop-${playerId}`]);
     if (!connected) {
       if (this.phase === 'lobby') {
-        this.timers[`drop-${playerId}`] = setTimeout(() => { if (!p.connected) this.removePlayer(playerId); }, RECONNECT_GRACE);
+        // Only from the lobby: a seat in a game that started meanwhile is kept (they may come back).
+        this.timers[`drop-${playerId}`] = setTimeout(() => {
+          if (!p.connected && this.phase === 'lobby') { this.removePlayer(playerId); this.onChange(this); }
+        }, RECONNECT_GRACE);
       }
       // The host keeps the role while they may come back; after the grace period it moves on.
       if (playerId === this.hostId) {
@@ -190,21 +197,14 @@ class Room {
           if (!this.players.get(this.hostId)?.connected) { this.reassignHost(); this.onChange(this); }
         }, RECONNECT_GRACE);
       }
-      if (playerId === this.czarId && (this.phase === 'playing' || this.phase === 'judging')) {
-        clearTimeout(this.timers.czar);
-        this.timers.czar = setTimeout(() => {
-          const czar = this.players.get(this.czarId);
-          if (czar && !czar.connected) this.abortRound();
-        }, CZAR_GRACE);
-      }
     } else {
-      if (playerId === this.czarId) clearTimeout(this.timers.czar);
       if (playerId === this.hostId) { clearTimeout(this.timers.host); delete this.timers.host; }
       // Nobody else takes the role while a dropped host's grace period runs.
       else if (!this.timers.host && !this.players.get(this.hostId)?.connected) this.hostId = playerId;
     }
     this.checkAllSubmitted();
     this.checkDump();
+    this.syncCzarWait();
     this.touch();
   }
 
@@ -229,17 +229,72 @@ class Room {
     if (['playing', 'judging', 'roundEnd'].includes(this.phase) && (this.activePlayers().length < 3 || humansLeft < 2)) {
       this.endGame(null);
     } else if (this.phase === 'playing' || this.phase === 'judging') {
-      if (playerId === this.czarId) this.abortRound();
+      if (playerId === this.czarId) this.handOffJudge(p.name);
       else {
         const sub = this.submissions.find((s) => s.playerId === playerId);
         if (sub) this.discardWhite(sub.cards);
         this.submissions = this.submissions.filter((s) => s !== sub);
-        if (this.phase === 'judging' && !this.submissions.length) this.abortRound();
+        if (this.phase === 'judging' && this.submissions.length < 2) this.cancelRound('notEnoughCards');
         else this.checkAllSubmitted();
       }
     }
     if (['playing', 'judging', 'roundEnd'].includes(this.phase)) this.checkDump();
+    this.syncCzarWait();
     this.touch();
+  }
+
+  // The judge left or dropped out for good: the next connected player in order judges this round
+  // instead. Their own played cards go back to their hand (nobody judges their own answer); the
+  // rest stay on the table, so the round goes on. With fewer than two answers left it is cancelled.
+  handOffJudge(oldName) {
+    if (this.phase !== 'playing' && this.phase !== 'judging') return;
+    const humans = this.order.map((id) => this.players.get(id)).filter((p) => p && !p.isBot);
+    // A judge who left no longer has a seat: their old seat (czarIndex) now holds the next player.
+    const seat = humans.findIndex((p) => p.id === this.czarId);
+    const start = seat >= 0 ? seat + 1 : Math.min(Math.max(0, this.czarIndex), humans.length);
+    const next = [...humans.slice(start), ...humans.slice(0, start)].find((p) => p.connected && p.id !== this.czarId);
+    if (!next) { this.cancelRound('judgeGone', oldName); return; }
+    const sub = this.submissions.find((s) => s.playerId === next.id);
+    if (sub) {
+      next.hand.push(...sub.cards.map((c) => (c.written ? { ...c, text: '', written: false } : c)));
+      this.submissions = this.submissions.filter((s) => s !== sub);
+    }
+    next.submitted = null;
+    next.draft = null;
+    this.czarId = next.id;
+    this.czarIndex = this.order.filter((id) => !this.players.get(id).isBot).indexOf(next.id);
+    this.czarChoice = null;
+    if (this.phase === 'judging' && this.submissions.length < 2) { this.cancelRound('judgeGone', oldName); return; }
+    this.notice = { kind: 'judgeHandoff', name: oldName, to: next.name, round: this.round };
+    this.checkAllSubmitted();
+  }
+
+  cancelRound(kind, name) {
+    const round = this.round;
+    this.abortRound();
+    this.notice = { kind, name, round: round + 1 };
+  }
+
+  // A judge who dropped out holds up the round only once every card is in: the room then waits
+  // CZAR_GRACE for them, and everyone sees the countdown. Called before every broadcast.
+  syncCzarWait() {
+    const czar = this.players.get(this.czarId);
+    const key = this.phase === 'judging' && czar && !czar.isBot && !czar.connected ? `${this.round}:${this.czarId}` : null;
+    if (key === this.czarWaitKey) return;
+    clearTimeout(this.timers.czar);
+    delete this.timers.czar;
+    this.czarWaitKey = key;
+    this.czarWaitEndsAt = key ? Date.now() + CZAR_GRACE : null;
+    if (!key) return;
+    this.timers.czar = setTimeout(() => {
+      delete this.timers.czar;
+      if (this.czarWaitKey !== key) return;
+      this.czarWaitKey = null;
+      this.czarWaitEndsAt = null;
+      const gone = this.players.get(this.czarId);
+      if (gone && !gone.connected && this.phase === 'judging') this.handOffJudge(gone.name);
+      this.onChange(this);
+    }, CZAR_GRACE);
   }
 
   activePlayers() {
@@ -436,6 +491,7 @@ class Room {
     // Who won the round before, shown on the next round's screen in case someone missed the reveal.
     this.lastWinner = this.winner ? { name: this.winner.name, playerId: this.winner.playerId, round: this.round - 1 } : null;
     this.winner = null;
+    this.notice = null;
     this.phase = 'playing';
     const extra = this.black.pick >= 3 ? 2 : 0;
     for (const p of this.players.values()) {
@@ -715,6 +771,7 @@ class Room {
   // Called before every broadcast: starts the countdown when a timed phase (playing, judging) begins,
   // and drops it once the room left that phase or round. Each phase of each round gets one countdown.
   syncTurnTimer() {
+    this.syncCzarWait();
     const secs = this.phase === 'playing' ? this.settings.playTime : this.phase === 'judging' ? this.settings.judgeTime : 0;
     const key = secs ? `${this.phase}:${this.round}` : null;
     if (key === this.turnKey) return;
@@ -750,7 +807,7 @@ class Room {
         shuffle(this.submissions);
         this.phase = 'judging';
       } else {
-        this.abortRound();
+        this.cancelRound('notEnoughCards');
       }
     } else if (this.phase === 'judging') {
       if (!this.submissions.length) return;
@@ -818,6 +875,10 @@ class Room {
       roundEndsIn: this.phase === 'roundEnd' ? Math.max(0, this.roundEndsAt - Date.now()) : null,
       nextIn: this.phase === 'roundEnd' ? this.nextIn() : null,
       lastWinner: this.phase === 'playing' || this.phase === 'judging' ? this.lastWinner : null,
+      // Why the judge changed or the round was cancelled, shown once to everyone (see handOffJudge).
+      notice: this.notice && this.notice.round === this.round ? this.notice : null,
+      // Ms left waiting for a judge who dropped out before the role passes on (null = not waiting).
+      czarAwayEndsIn: this.czarWaitEndsAt && this.czarWaitKey === `${this.round}:${this.czarId}` ? Math.max(0, this.czarWaitEndsAt - Date.now()) : null,
       // Time left to play (or, for the czar, to pick), in ms; null when there is no time limit.
       turnEndsIn: this.turnEndsAt && this.turnKey === `${this.phase}:${this.round}` ? Math.max(0, this.turnEndsAt - Date.now()) : null,
       screens: this.screens,

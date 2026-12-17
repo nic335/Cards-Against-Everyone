@@ -133,7 +133,7 @@ The first player to reach the target score (7 by default) wins the game. The gam
 
 **If someone is slow or leaves**
 - Once at least 2 players have played, the host can tap **Skip the slowpokes** to start judging without the others.
-- If the Czar disconnects, the game waits 25 seconds for them to come back, then cancels the round and moves on.
+- If the Czar disconnects (phone locked, app closed, lost signal), nothing happens while cards are being played. Once every card is in, everyone sees that the room is waiting for them, for up to 45 seconds. If they're still gone, the next player judges the same round (their own card goes back to their hand). If that would leave fewer than two cards, the round is cancelled, cards go back to their owners, and everyone is told why. The same hand-off happens right away if the Czar leaves the room.
 - If the host's connection drops, they stay host for 2 minutes so they can come back; after that, another player becomes host. A host who taps **Leave** hands it over at once.
 - A player who drops out of the lobby keeps their seat for 2 minutes. During a game, the seat waits for them.
 - The host can remove a player from the lobby, or from the scores during a game.
