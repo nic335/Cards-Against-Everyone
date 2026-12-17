@@ -192,22 +192,28 @@ body[data-screen="stream"] .fx-count { font-size: min(22vw, 40vh); }
 body.fx-calm .score-pill.fx-hot::after, body.fx-calm .st-row.fx-hot .n::after { animation: none; }
 
 /* ---------- reactions dock ---------- */
-.react-dock { position: fixed; right: 10px; top: 40%; z-index: 45; display: flex; align-items: center; gap: 8px; flex-direction: row-reverse; }
+.react-dock { position: fixed; right: 10px; top: 40%; z-index: 45; width: 44px; height: 44px; }
 /* In the lobby and on the podium the middle of the right edge holds settings: sit under the top bar instead. */
-body[data-screen="lobby"] .react-dock, body[data-screen="over"] .react-dock { top: calc(64px + var(--safe-t)); align-items: flex-start; }
-body[data-screen="lobby"] .react-tray, body[data-screen="over"] .react-tray { transform-origin: right top; }
+body[data-screen^="lobby"] .react-dock, body[data-screen="over"] .react-dock { top: calc(64px + var(--safe-t)); }
 .react-fab {
   width: 44px; height: 44px; border-radius: 50%; border: 1px solid var(--line); background: rgba(27, 27, 33, .85); backdrop-filter: blur(6px);
   font-size: 22px; line-height: 1; display: grid; place-items: center; box-shadow: var(--shadow); opacity: .75; transition: transform .25s var(--ease), opacity .2s;
+  touch-action: none; cursor: grab; -webkit-user-select: none; user-select: none;
 }
 .react-fab:hover, .react-dock.open .react-fab { opacity: 1; }
 .react-dock.open .react-fab { transform: rotate(-20deg) scale(1.08); }
+/* The tray opens beside the button, toward the middle of the screen; it takes no room while closed. */
 .react-tray {
+  position: absolute; top: 50%; right: calc(100% + 8px);
   display: grid; grid-template-columns: repeat(4, 42px); gap: 4px; padding: 6px; border-radius: 18px; background: rgba(27, 27, 33, .92);
   border: 1px solid var(--line); box-shadow: var(--shadow); backdrop-filter: blur(6px);
-  transform-origin: right center; transform: scale(.3); opacity: 0; pointer-events: none; transition: transform .3s var(--ease), opacity .2s;
+  transform-origin: right center; transform: translateY(-50%) scale(.3); opacity: 0; pointer-events: none; transition: transform .3s var(--ease), opacity .2s;
 }
-.react-dock.open .react-tray { transform: scale(1); opacity: 1; pointer-events: auto; }
+.react-dock.open .react-tray { transform: translateY(-50%) scale(1); opacity: 1; pointer-events: auto; }
+/* Moved by the player (dragReactDock() in app.js): top/left/right are set inline. On the left edge the tray opens to the right. */
+.react-dock.left .react-tray { right: auto; left: calc(100% + 8px); transform-origin: left center; }
+.react-dock.dragging .react-fab { cursor: grabbing; opacity: 1; transform: scale(1.15); box-shadow: 0 0 0 3px var(--accent), var(--shadow); transition: none; }
+.react-dock.dragging .react-tray { visibility: hidden; }
 .react-tray button { width: 42px; height: 42px; border: 0; border-radius: 12px; background: transparent; font-size: 24px; line-height: 1; transition: transform .15s, background .15s; }
 .react-tray button:hover { background: rgba(255, 255, 255, .08); transform: scale(1.15); }
 .react-tray button:active { transform: scale(.9); }

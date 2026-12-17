@@ -428,7 +428,11 @@ function reactButton(key) {
       ${fx.REACTIONS.map((e, i) => `<button data-i="${i}" aria-label="${e}">${e}</button>`).join('')}</div>
       <button class="react-fab" aria-label="${esc(t('reactions'))}" aria-expanded="false">😀</button></div>`);
     const fab = $('.react-fab', reactEl);
-    fab.onclick = () => { const open = reactEl.classList.toggle('open'); fab.setAttribute('aria-expanded', String(open)); audio.sfx('tap'); };
+    fab.onclick = () => {
+      if (reactDrag.moved) { reactDrag.moved = false; return; } // the end of a drag isn't a tap
+      const open = reactEl.classList.toggle('open'); fab.setAttribute('aria-expanded', String(open)); audio.sfx('tap');
+    };
+    dragReactDock(reactEl, fab);
     reactEl.querySelectorAll('[data-i]').forEach((b) => {
       b.onclick = () => {
         socket.emit('game:react', { emoji: fx.REACTIONS[+b.dataset.i] });
@@ -439,6 +443,64 @@ function reactButton(key) {
     document.body.appendChild(reactEl);
   }
   reactEl.classList.remove('hidden');
+}
+// The 😀 button can be dragged anywhere along the left or right edge (it snaps to the nearer one).
+// The spot is kept on this device as { side, y } with y a fraction of the screen's height.
+const reactDrag = { moved: false };
+function placeReactDock(dock, pos) {
+  if (!pos) return;
+  const y = Math.max(70, Math.min(innerHeight - 70, pos.y * innerHeight));
+  dock.classList.add('placed');
+  dock.classList.toggle('left', pos.side === 'left');
+  dock.style.top = `${y - 22}px`;
+  dock.style.left = pos.side === 'left' ? '10px' : 'auto';
+  dock.style.right = pos.side === 'left' ? 'auto' : '10px';
+}
+function savedReactPos() {
+  try { const p = JSON.parse(ls.get('reactPos')); return p && typeof p.y === 'number' ? p : null; } catch { return null; }
+}
+function dragReactDock(dock, fab) {
+  placeReactDock(dock, savedReactPos());
+  addEventListener('resize', () => placeReactDock(dock, savedReactPos()));
+  let start = null;
+  fab.addEventListener('pointerdown', (e) => {
+    if (e.button !== 0) return;
+    start = { x: e.clientX, y: e.clientY, id: e.pointerId };
+    reactDrag.moved = false;
+    // Keep getting the pointer's moves even when a quick drag leaves the button behind.
+    try { fab.setPointerCapture(e.pointerId); } catch { /* not a live pointer */ }
+  });
+  fab.addEventListener('pointermove', (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    if (!reactDrag.moved && Math.hypot(e.clientX - start.x, e.clientY - start.y) < 8) return;
+    if (!reactDrag.moved) {
+      reactDrag.moved = true;
+      dock.classList.remove('open');
+      fab.setAttribute('aria-expanded', 'false');
+      dock.classList.add('dragging');
+    }
+    // While dragging, the button follows the finger freely; it snaps to an edge on release.
+    dock.classList.remove('left');
+    // The button is the dock's right end (the closed tray sits to its left), so place it by its right side.
+    dock.style.right = `${Math.max(0, Math.min(innerWidth - 44, innerWidth - e.clientX - 22))}px`;
+    dock.style.left = 'auto';
+    dock.style.top = `${Math.max(0, Math.min(innerHeight - 44, e.clientY - 22))}px`;
+  });
+  const end = (e) => {
+    if (!start || e.pointerId !== start.id) return;
+    start = null;
+    dock.classList.remove('dragging');
+    if (!reactDrag.moved) return;
+    const pos = { side: e.clientX < innerWidth / 2 ? 'left' : 'right', y: Math.max(0, Math.min(1, e.clientY / innerHeight)) };
+    ls.set('reactPos', JSON.stringify(pos));
+    placeReactDock(dock, pos);
+    vibrate(10);
+    audio.sfx('tap');
+    // A touch drag may not be followed by a click: don't let the flag swallow the next real tap.
+    setTimeout(() => { reactDrag.moved = false; }, 400);
+  };
+  fab.addEventListener('pointerup', end);
+  fab.addEventListener('pointercancel', end);
 }
 socket.on('game:reaction', ({ name, emoji, playerId } = {}) => {
   const i = fx.REACTIONS.indexOf(emoji);
