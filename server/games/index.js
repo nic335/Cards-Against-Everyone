@@ -8,6 +8,7 @@ const { PresidentRoom } = require('./president');
 const { DominoesRoom } = require('./dominoes');
 const { LastCardRoom } = require('./lastcard');
 const { GoFishRoom } = require('./gofish');
+const { CheatRoom } = require('./cheat');
 
 const GAMES = {
   cah: {
@@ -56,6 +57,12 @@ const GAMES = {
       }
       return room.adoptPlayer(old);
     },
+  },
+  cheat: {
+    Room: CheatRoom,
+    maxSeats: 10,
+    drive: (room, onChange) => room.driveBots(onChange),
+    adopt: (room, old) => (old.id === 'rando' ? null : room.adoptPlayer(old)),
   },
 };
 const GAME_IDS = Object.keys(GAMES);

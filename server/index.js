@@ -42,9 +42,9 @@ app.use('/api', (req, res, next) => {
 // where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
 // has to download the new code instead of quietly running the old one.
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president', 'lastcard', 'dominoes', 'gofish'];
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president', 'lastcard', 'dominoes', 'gofish', 'cheat'];
 function buildVersion() {
-  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css', 'css/lastcard.css', 'css/dominoes.css', 'css/gofish.css'];
+  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css', 'css/lastcard.css', 'css/dominoes.css', 'css/gofish.css', 'css/cheat.css'];
   const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
   return crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10);
 }
@@ -59,6 +59,7 @@ function appPage(req, res) {
     .replace('/css/president.css', `/css/president.css?v=${v}`)
     .replace('/css/dominoes.css', `/css/dominoes.css?v=${v}`)
     .replace('/css/gofish.css', `/css/gofish.css?v=${v}`)
+    .replace('/css/cheat.css', `/css/cheat.css?v=${v}`)
     .replace('/css/lastcard.css', `/css/lastcard.css?v=${v}`)
     .replace('</title>', CAST_APP_ID ? `</title>\n  <meta name="cast-app-id" content="${CAST_APP_ID}">` : '</title>')
     .replace('<script type="module" src="/js/app.js">', `<script type="importmap">${importMap}</script>\n  <script type="module" src="/js/app.js?v=${v}">`);
@@ -684,6 +685,12 @@ io.on('connection', (socket) => {
   handle('fish:ask', ({ targetId, rank } = {}) => { const { room, pid } = current('gofish'); return room.ask(pid, targetId, rank); });
   handle('fish:addBot', () => { const { room, pid } = current('gofish'); room.addBot(pid); });
   handle('fish:removeBot', ({ playerId } = {}) => { const { room, pid } = current('gofish'); room.removeBot(pid, playerId); });
+  // ---------- Cheat (server/games/cheat.js) ----------
+  handle('cheat:play', ({ cards, rank } = {}) => { const { room, pid } = current('cheat'); return room.play(pid, cards, rank); });
+  handle('cheat:call', () => { const { room, pid } = current('cheat'); return room.call(pid); });
+  handle('cheat:pass', () => { const { room, pid } = current('cheat'); room.pass(pid); });
+  handle('cheat:addBot', () => { const { room, pid } = current('cheat'); room.addBot(pid); });
+  handle('cheat:removeBot', ({ playerId } = {}) => { const { room, pid } = current('cheat'); room.removeBot(pid, playerId); });
   // ---------- Last Card (server/games/lastcard.js) ----------
   handle('lc:play', ({ card, color }) => { const { room, pid } = current('lastcard'); room.play(pid, card, color); });
   handle('lc:draw', () => { const { room, pid } = current('lastcard'); return room.draw(pid); });
