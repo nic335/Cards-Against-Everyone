@@ -5,6 +5,7 @@
 const { Room } = require('../game');
 const { driveBots } = require('../bots');
 const { PresidentRoom } = require('./president');
+const { GoFishRoom } = require('./gofish');
 
 const GAMES = {
   cah: {
@@ -27,6 +28,21 @@ const GAMES = {
     drive: (room, onChange) => room.driveBots(onChange),
     adopt: (room, old) => (old.id === 'rando' ? null : room.adoptPlayer(old)),
   },
+  gofish: {
+    Room: GoFishRoom,
+    maxSeats: 6,
+    drive: (room, onChange) => room.driveBots(onChange),
+    // Bots come along only while every person still has a seat (Go Fish seats 6).
+    adopt(room, old, from) {
+      if (old.id === 'rando') return null;
+      if (old.isBot && !old.sim) {
+        const people = [...from.players.values()].filter((p) => !p.isBot || p.sim).length;
+        const bots = [...room.players.values()].filter((p) => p.isBot && !p.sim).length;
+        if (people + bots >= 6) return null;
+      }
+      return room.adoptPlayer(old);
+    },
+  },
 };
 const GAME_IDS = Object.keys(GAMES);
 const gameOf = (room) => room.game || 'cah';
@@ -41,7 +57,7 @@ function switchGame(old, game, onChange) {
   const room = createRoom(game, old.code, old.lang, onChange);
   for (const id of old.order) {
     const p = old.players.get(id);
-    if (p) GAMES[game].adopt(room, p);
+    if (p) GAMES[game].adopt(room, p, old);
   }
   const host = room.players.get(old.hostId);
   room.hostId = host && !host.isBot && !host.sim ? host.id : null;

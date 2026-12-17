@@ -671,6 +671,10 @@ io.on('connection', (socket) => {
   handle('pres:give', ({ cards }) => { const { room, pid } = current('president'); room.give(pid, cards); });
   handle('pres:addBot', () => { const { room, pid } = current('president'); room.addBot(pid); });
   handle('pres:removeBot', ({ playerId }) => { const { room, pid } = current('president'); room.removeBot(pid, playerId); });
+  // ---------- Go Fish (server/games/gofish.js) ----------
+  handle('fish:ask', ({ targetId, rank } = {}) => { const { room, pid } = current('gofish'); return room.ask(pid, targetId, rank); });
+  handle('fish:addBot', () => { const { room, pid } = current('gofish'); room.addBot(pid); });
+  handle('fish:removeBot', ({ playerId } = {}) => { const { room, pid } = current('gofish'); room.removeBot(pid, playerId); });
   handle('game:redraw', () => { const { room, pid } = current('cah'); room.redraw(pid); });
   handle('game:dump', ({ on } = {}) => { const { room, pid } = current('cah'); return { done: room.voteDump(pid, on !== false) }; });
   handle('game:force', () => { const { room, pid } = current('cah'); room.forceJudging(pid); });
