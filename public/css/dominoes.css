@@ -92,7 +92,30 @@
 .d-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
 .d-world.smooth { transition: transform .45s var(--ease); }
 .d-row { display: flex; align-items: center; gap: calc(var(--s) * .08); height: calc(var(--s) * 2.2); padding: 0 calc(var(--s) * .3); width: max-content; }
-.d-board { position: relative; width: max-content; }
+.d-board { position: relative; }
+.d-board > .d-row { position: absolute; z-index: 1; }
+/* The bend of a folded line: a bracket joining the two rows, with the count of tucked-away tiles. */
+.d-bend {
+  position: absolute; left: 0; border: calc(var(--s) * .12) dashed rgba(255, 255, 255, .45); border-right: 0;
+  border-radius: calc(var(--s) * .8) 0 0 calc(var(--s) * .8); display: flex; align-items: center; box-sizing: border-box;
+}
+.d-bend b {
+  margin-left: calc(var(--s) * -.5); background: #0d3826; color: #fff; font-size: calc(var(--s) * .42); font-weight: 900;
+  padding: calc(var(--s) * .1) calc(var(--s) * .2); border-radius: calc(var(--s) * .3); white-space: nowrap; box-shadow: 0 0 0 2px rgba(255, 255, 255, .35);
+}
+/* The small map of the whole line (under the board). */
+.d-map {
+  display: flex; align-items: center; gap: 8px; margin-top: -6px;
+  background: rgba(0, 0, 0, .4); border: 1px solid rgba(255, 255, 255, .22); border-radius: 10px; padding: 5px 10px; color: #fff; max-width: 92%;
+  backdrop-filter: blur(4px);
+}
+.d-map-line { display: flex; gap: 1px; flex-wrap: nowrap; max-width: 100%; overflow: hidden; }
+.d-map-line i { width: 6px; height: 4px; border-radius: 1px; background: #f4efe2; flex: none; }
+.d-map-line i.dbl { width: 3px; height: 7px; }
+.d-map-line i.off { background: rgba(244, 239, 226, .25); }
+.d-map small { font-size: 10.5px; font-weight: 800; opacity: .9; white-space: nowrap; }
+.d-map small b { font-size: 13px; margin-left: 2px; }
+.d-map.hidden { display: none; }
 /* A branch off a double: a column of tiles going up or down from it, its open end at the tip. */
 .d-arm { position: absolute; display: flex; align-items: center; gap: calc(var(--s) * .08); transform: translateX(-50%); }
 .d-arm { flex-direction: column; }

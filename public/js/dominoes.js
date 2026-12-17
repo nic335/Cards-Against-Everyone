@@ -140,6 +140,7 @@ export function Table(api) {
         </div>
         <small class="d-zoom-hint" id="zoomHint">${esc(t('d_zoomHint'))}</small>
       </div>
+      <button class="d-map hidden" id="map"></button>
       <div class="d-msg" id="msg"></div>
     </div>
     <div class="d-panel" id="panel"></div>
@@ -297,7 +298,7 @@ export function Table(api) {
     const local = (e) => { const r = v.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
     v.addEventListener('pointerdown', (e) => {
       if (!pts.size) moved = 0;
-      if (e.target.closest('.d-zoom') || !cam.W) return;
+      if (e.target.closest('.d-zoom, .d-map') || !cam.W) return;
       pts.set(e.pointerId, local(e));
       last = mid();
     });
@@ -330,7 +331,7 @@ export function Table(api) {
     v.addEventListener('pointercancel', up);
     v.addEventListener('lostpointercapture', up);
     // A drag that ended on an open end isn't a tap on it.
-    v.addEventListener('click', (e) => { if (moved >= 6 && !e.target.closest('.d-zoom')) { e.stopPropagation(); e.preventDefault(); } }, true);
+    v.addEventListener('click', (e) => { if (moved >= 6 && !e.target.closest('.d-zoom, .d-map')) { e.stopPropagation(); e.preventDefault(); } }, true);
     v.addEventListener('wheel', (e) => {
       if (!cam.W) return;
       e.preventDefault();
@@ -340,7 +341,14 @@ export function Table(api) {
       applyCam(false);
       $('#zoomHint', el).classList.add('gone');
     }, { passive: false });
-    v.addEventListener('dblclick', (e) => { if (!e.target.closest('.d-zoom, .d-end')) { cam.auto = true; refit(true); } });
+    v.addEventListener('dblclick', (e) => { if (!e.target.closest('.d-zoom, .d-end, .d-map')) { cam.auto = true; refit(true); } });
+    $('#map', el).addEventListener('click', () => {
+      ui.expanded = !ui.expanded;
+      cam.auto = true;
+      ui.lineKey = '';
+      audio.sfx('select');
+      updateLine();
+    });
     $('#zoom', el).addEventListener('click', (e) => {
       const b = e.target.closest('[data-z]');
       if (!b) return;
@@ -350,6 +358,106 @@ export function Table(api) {
       applyCam(true);
     });
   }());
+
+  // ---------- folding a long line into a U ----------
+  // When the straight line can't be shown at a readable size, it is folded like a sideways U: the
+  // left end's tiles on top (running right to left), the right end's below, both open ends on the
+  // right, the bend on the left. Tiles that don't fit in the middle are tucked into the bend
+  // ("⋯ 12"); the small map shows the whole line and opens it straight (and folds it back).
+  const FOLD_ZOOM = 0.6;
+  function foldOf(line, size) {
+    const g = size * 0.08;
+    const tw = (e) => (e.a === e.b ? size : 2 * size) + g;
+    const vw = view().clientWidth || 360;
+    const full = 2 * (size + g) + line.reduce((w, e) => w + tw(e), 0);
+    if (full * FOLD_ZOOM <= vw || line.length < 6) return { fold: false, k: 0 };
+    const cap = vw / FOLD_ZOOM - (size + g) - size * 1.4;
+    const take = (list) => { let w = 0; let k = 0; for (const e of list) { w += tw(e); if (w > cap) break; k++; } return Math.max(2, k); };
+    let kTop = take(line);
+    let kBot = take([...line].reverse());
+    if (kTop + kBot >= line.length) { kTop = Math.ceil(line.length / 2); kBot = line.length - kTop; }
+    return { fold: true, kTop, kBot, hidden: line.length - kTop - kBot, k: `${kTop}/${kBot}` };
+  }
+  const placedHTML = (e, face, cls, drop) => tileHTML(face, `${cls} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`);
+  const endBtn = (side, v, cls = '') => `<button class="d-end ${cls}" data-side="${side}" aria-label="${esc(t('d_playOn', v))}"></button>`;
+  function boardHTML(s, line, size, drop) {
+    const f = ui.expanded ? { fold: false } : foldOf(line, size);
+    ui.fold = f;
+    const flat = (e) => placedHTML(e, `${e.a}-${e.b}`, e.a === e.b ? '' : 'd-h', drop);
+    let rows;
+    if (!f.fold) rows = `<div class="d-row" data-row="main" style="--s:${size}px">${endBtn('left', s.ends?.left)}${line.map(flat).join('')}${endBtn('right', s.ends?.right)}</div>`;
+    else {
+      // Top row, drawn right to left: halves swapped so matching numbers still touch.
+      const top = line.slice(0, f.kTop).reverse().map((e) => placedHTML(e, `${e.b}-${e.a}`, e.a === e.b ? '' : 'd-h', drop)).join('');
+      const bottom = line.slice(line.length - f.kBot).map(flat).join('');
+      rows = `<div class="d-row d-fold" data-row="top" style="--s:${size}px">${top}${endBtn('left', s.ends?.left)}</div>
+        <div class="d-row d-fold" data-row="bottom" style="--s:${size}px">${bottom}${endBtn('right', s.ends?.right)}</div>
+        <div class="d-bend" style="--s:${size}px">${f.hidden ? `<b>⋯ ${f.hidden}</b>` : ''}</div>`;
+    }
+    const shown = new Set(line.map((e) => e.n));
+    if (f.fold) line.slice(f.kTop, line.length - f.kBot).forEach((e) => shown.delete(e.n));
+    const cols = (s.arms || []).filter((m) => shown.has(m.at)).map((m) => {
+      const up = m.dir === 'up';
+      const cells = (up ? [...m.tiles].reverse() : m.tiles).map((e) => placedHTML(e, up ? `${e.b}-${e.a}` : `${e.a}-${e.b}`, e.a === e.b ? 'd-h' : '', drop)).join('');
+      const end = endBtn(m.id, m.v, 'd-end-v');
+      return `<div class="d-arm ${up ? 'up' : 'down'}" data-at="${m.at}" style="--s:${size}px">${up ? `${end}${cells}` : `${cells}${end}`}</div>`;
+    }).join('');
+    updateMap(line, f);
+    return `<div class="d-board" style="--s:${size}px">${rows}${cols}</div>`;
+  }
+  // Rows, the bend and the branches get their places once the tiles have their sizes.
+  function layoutBoard(box, size) {
+    const board = box.firstElementChild;
+    const g = size * 0.08;
+    const rowH = size * 2.2;
+    const arms = [...board.querySelectorAll('.d-arm')];
+    const rowOf = (col) => board.querySelector(`.d-row [data-n="${col.dataset.at}"]`)?.closest('.d-row');
+    const reach = (row, dir) => Math.max(0, ...arms.filter((c) => c.classList.contains(dir) && rowOf(c) === row).map((c) => c.offsetHeight + g));
+    const rows = [...board.querySelectorAll('.d-row')];
+    let y = 0;
+    const bendW = rows.length > 1 ? size * 1.2 : 0;
+    const widest = Math.max(...rows.map((r) => r.offsetWidth));
+    rows.forEach((row, i) => {
+      y += reach(row, 'up') + (i ? size * 0.5 : 0);
+      row.style.top = `${y}px`;
+      row.style.left = `${bendW + widest - row.offsetWidth}px`; // open ends line up on the right
+      y += rowH + reach(row, 'down');
+    });
+    board.style.width = `${bendW + widest}px`;
+    board.style.height = `${y}px`;
+    const bend = board.querySelector('.d-bend');
+    if (bend) {
+      const [a, b] = rows;
+      bend.style.top = `${a.offsetTop + rowH / 2}px`;
+      bend.style.height = `${b.offsetTop - a.offsetTop}px`;
+      bend.style.width = `${Math.max(a.offsetLeft, b.offsetLeft) + size * 0.3}px`; // under the first tile of each row
+    }
+    // Each branch sits on its double.
+    for (const col of arms) {
+      const dbl = board.querySelector(`.d-row [data-n="${col.dataset.at}"]`);
+      if (!dbl) continue;
+      const row = dbl.closest('.d-row');
+      col.style.left = `${row.offsetLeft + dbl.offsetLeft + dbl.offsetWidth / 2}px`;
+      const top = row.offsetTop + dbl.offsetTop;
+      if (col.classList.contains('up')) col.style.top = `${top - g - col.offsetHeight}px`;
+      else col.style.top = `${top + dbl.offsetHeight + g}px`;
+    }
+  }
+  // The small map: every tile of the line as a dash, the shown ones bright. Tap: straight / folded.
+  function updateMap(line, f) {
+    const map = $('#map', el);
+    const long = f.fold || ui.expanded;
+    map.classList.toggle('hidden', !long || WATCH);
+    if (!long) return;
+    const hideFrom = f.fold ? f.kTop : Infinity;
+    const hideTo = f.fold ? line.length - f.kBot : -1;
+    const dashes = line.map((e, i) => `<i class="${e.a === e.b ? 'dbl' : ''} ${i >= hideFrom && i < hideTo ? 'off' : ''}"></i>`).join('');
+    const label = f.fold ? (f.hidden ? t('d_mapHidden', f.hidden) : t('d_mapFolded')) : t('d_mapFold');
+    map.innerHTML = `<span class="d-map-line">${dashes}</span><small>${esc(t('d_mapCount', line.length))}${f.hidden ? ` · ${esc(t('d_mapHiddenShort', f.hidden))}` : ''} <b>${f.fold ? '⤢' : '⤡'}</b></small>`;
+    map.setAttribute('aria-label', label);
+    map.title = label;
+    $('#zoomHint', el).classList.add('gone');
+  }
 
   // The line: rebuilt only when it changes; the open-end targets just toggle.
   function updateLine() {
@@ -377,8 +485,9 @@ export function Table(api) {
       return;
     }
     const size = WATCH ? Math.round(Math.min(innerWidth, innerHeight) * 0.075) : innerWidth >= 900 ? 44 : 38;
+    ui.size = size;
     const placed = [...line, ...(s.arms || []).flatMap((m) => m.tiles)];
-    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${(s.arms || []).map((m) => `${m.id}:${m.tiles.length}`).join(',')}|${size}`;
+    const k = `${s.round}|${line.map((e) => `${e.t}:${e.n}`).join(',')}|${(s.arms || []).map((m) => `${m.id}:${m.tiles.length}`).join(',')}|${size}|${ui.expanded ? 'x' : foldOf(line, size).k}`;
     if (ui.lineKey !== k) {
       const first = !cam.W;
       ui.lineKey = k;
@@ -389,29 +498,8 @@ export function Table(api) {
       // Keep the view on the same tiles when one is added on the left (the row grows that way).
       const anchor = placed.find((e) => e.n !== newest);
       const before = anchor ? tileSpot(anchor.n) : null;
-      const tiles = line.map((e) => tileHTML(`${e.a}-${e.b}`, `${e.a === e.b ? '' : 'd-h'} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`)).join('');
-      // Branches off doubles: a column of tiles up or down from the double, its open end at the tip.
-      const gap = size * 0.08;
-      const armLen = (m) => m.tiles.reduce((h, e) => h + (e.a === e.b ? size : 2 * size) + gap, 0) + size * 1.6 + gap;
-      const arms = s.arms || [];
-      const padUp = Math.max(0, ...arms.filter((m) => m.dir === 'up').map(armLen));
-      const padDown = Math.max(0, ...arms.filter((m) => m.dir === 'down').map(armLen));
-      const cols = arms.map((m) => {
-        const up = m.dir === 'up';
-        const end = `<button class="d-end d-end-v" data-side="${m.id}" aria-label="${esc(t('d_playOn', m.v))}"></button>`;
-        const cells = (up ? [...m.tiles].reverse() : m.tiles).map((e) => tileHTML(up ? `${e.b}-${e.a}` : `${e.a}-${e.b}`, `${e.a === e.b ? 'd-h' : ''} ${e.n === drop ? 'd-drop' : ''}`).replace('class="d-tile', `data-n="${e.n}" class="d-tile`)).join('');
-        return `<div class="d-arm ${up ? 'up' : 'down'}" data-at="${m.at}" style="--s:${size}px">${up ? `${end}${cells}` : `${cells}${end}`}</div>`;
-      }).join('');
-      box.innerHTML = `<div class="d-board" style="padding:${padUp}px 0 ${padDown}px"><div class="d-row" style="--s:${size}px"><button class="d-end" data-side="left" aria-label="${esc(t('d_playOn', s.ends?.left))}"></button>${tiles}<button class="d-end" data-side="right" aria-label="${esc(t('d_playOn', s.ends?.right))}"></button></div>${cols}</div>`;
-      // Each column sits on its double (the row is laid out first).
-      box.querySelectorAll('.d-arm').forEach((col) => {
-        const dbl = box.querySelector(`.d-row [data-n="${col.dataset.at}"]`);
-        if (!dbl) return;
-        // (the board is the double's offsetParent: these are board coordinates)
-        col.style.left = `${dbl.offsetLeft + dbl.offsetWidth / 2}px`;
-        if (col.classList.contains('up')) col.style.bottom = `${box.firstElementChild.offsetHeight - dbl.offsetTop + gap}px`;
-        else col.style.top = `${dbl.offsetTop + dbl.offsetHeight + gap}px`;
-      });
+      box.innerHTML = boardHTML(s, line, size, drop);
+      layoutBoard(box, size);
       box.querySelectorAll('.d-end').forEach((b) => { b.onclick = () => { if (ui.sel && b.classList.contains('on')) play(ui.sel, b.dataset.side); }; });
       cam.W = box.firstElementChild.offsetWidth;
       cam.H = box.firstElementChild.offsetHeight;
@@ -620,7 +708,7 @@ export function Table(api) {
   }
 
   // The board changed size (rotation, window): fit again, or keep the player's view on the board.
-  const relayout = () => { if (state()) refit(false); };
+  const relayout = () => { if (!state()) return; const line = state().line || []; if (line.length && !ui.expanded && ui.fold && foldOf(line, ui.size || 40).k !== ui.fold.k) { ui.lineKey = ''; updateLine(); } else refit(false); };
   let ro = null;
   if (typeof ResizeObserver !== 'undefined') {
     let last = '';
