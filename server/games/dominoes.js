@@ -11,10 +11,16 @@
 // Branching (settings.spinners): 'first' = the first double laid in the main line, 'all' = every
 // double in the main line, opens two more ends (up and down) that grow their own branch. Doubles
 // inside a branch don't branch again.
+// Other ways to play (settings.variant) live in ./dominoes-modes/: each is a module of functions
+// that take the room (newRound, play, draw, pass, autoMove, onPlayerLeft, view...). 'classic' is
+// this file's own rules. Mexican Train: ./dominoes-modes/train.js.
 const crypto = require('crypto');
 const { BaseRoom, GameError, shuffle, clampInt } = require('./base');
 
-const MAX_SEATS = 4;
+const MAX_SEATS = 8; // Mexican Train seats 8; the classic game 4
+const CLASSIC_SEATS = 4;
+const MODES = { train: require('./dominoes-modes/train') };
+const VARIANTS = ['classic', ...Object.keys(MODES)];
 const HAND = 7;
 const TARGETS = [50, 100, 150, 200, 250];
 const TURN_TIMES = [0, 15, 20, 30, 45, 60];
@@ -71,7 +77,13 @@ class DominoesRoom extends BaseRoom {
 
   get game() { return 'dominoes'; }
   get maxSeats() { return MAX_SEATS; }
-  defaultSettings() { return { target: 100, maxPlayers: MAX_SEATS, mode: 'draw', spinners: 'off', turnTime: 0 }; }
+  defaultSettings() {
+    const extra = Object.values(MODES).reduce((o, m) => ({ ...o, ...m.defaultSettings() }), {});
+    return { target: 100, maxPlayers: CLASSIC_SEATS, mode: 'draw', spinners: 'off', turnTime: 0, variant: 'classic', ...extra };
+  }
+  // The mode module for settings.variant, or null for the classic game.
+  get variant() { return MODES[this.settings.variant] || null; }
+  seatCap(variant = this.settings.variant) { return MODES[variant]?.MAX_PLAYERS || CLASSIC_SEATS; }
   initPlayer(p) { p.hand = []; p.score = 0; }
 
   resetGame() {
@@ -90,6 +102,7 @@ class DominoesRoom extends BaseRoom {
     this.log = [];
     this.moveNo = 0;
     this.gameWinnerId = null;
+    this.train = null;
     for (const p of this.players.values()) this.initPlayer(p);
   }
 
@@ -111,10 +124,14 @@ class DominoesRoom extends BaseRoom {
   updateSettings(by, s) {
     this.requireHost(by);
     if (this.inGame) throw new GameError('game_in_progress');
+    const variant = VARIANTS.includes(s.variant) ? s.variant : this.settings.variant;
+    const extra = Object.values(MODES).reduce((o, m) => ({ ...o, ...m.cleanSettings(s, this.settings) }), {});
     this.settings = {
       ...this.settings,
+      ...extra,
+      variant,
       target: TARGETS.includes(Number(s.target)) ? Number(s.target) : this.settings.target,
-      maxPlayers: clampInt(s.maxPlayers, 2, MAX_SEATS, this.settings.maxPlayers),
+      maxPlayers: Math.min(this.seatCap(variant), clampInt(s.maxPlayers, 2, MAX_SEATS, this.settings.maxPlayers)),
       mode: ['draw', 'block'].includes(s.mode) ? s.mode : this.settings.mode,
       spinners: SPINNERS.includes(s.spinners) ? s.spinners : this.settings.spinners,
       turnTime: TURN_TIMES.includes(Number(s.turnTime)) ? Number(s.turnTime) : this.settings.turnTime,
@@ -127,7 +144,7 @@ class DominoesRoom extends BaseRoom {
     this.requireHost(by);
     if (this.inGame) throw new GameError('game_in_progress');
     if (this.players.size < 2) throw new GameError('need_players');
-    if (this.players.size > MAX_SEATS) throw new GameError('room_full');
+    if (this.players.size > this.seatCap()) throw new GameError('room_full');
     this.resetGame();
     this.newRound();
   }
@@ -144,6 +161,7 @@ class DominoesRoom extends BaseRoom {
   inHand(id) { return this.seats.includes(id) && this.players.has(id); }
 
   newRound() {
+    if (this.variant) { this.variant.newRound(this); return; }
     clearTimeout(this.timers.next);
     this.round += 1;
     this.seats = [...this.order];
@@ -194,6 +212,7 @@ class DominoesRoom extends BaseRoom {
   }
 
   play(playerId, tile, side) {
+    if (this.variant) { this.variant.play(this, playerId, tile, side); return; }
     const p = this.requireTurn(playerId);
     if (typeof tile !== 'string' || !TILE_SET.has(tile) || !p.hand.includes(tile)) throw new GameError('tile_not_in_hand');
     const sides = fits(tile, this.openEnds());
@@ -235,6 +254,7 @@ class DominoesRoom extends BaseRoom {
   }
 
   draw(playerId) {
+    if (this.variant) { this.variant.draw(this, playerId); return; }
     const p = this.requireTurn(playerId);
     if (this.settings.mode !== 'draw' || !this.boneyard.length) throw new GameError('boneyard_empty');
     if (playsFor(p.hand, this.openEnds()).length) throw new GameError('has_play');
@@ -246,6 +266,7 @@ class DominoesRoom extends BaseRoom {
   }
 
   pass(playerId) {
+    if (this.variant) { this.variant.pass(this, playerId); return; }
     const p = this.requireTurn(playerId);
     if (playsFor(p.hand, this.openEnds()).length) throw new GameError('has_play');
     if (this.canDraw(p)) throw new GameError('must_draw');
@@ -290,6 +311,10 @@ class DominoesRoom extends BaseRoom {
     this.touch();
     const best = [...this.players.values()].sort((a, b) => b.score - a.score)[0];
     if (best && best.score >= this.settings.target) { this.endGame(best.id); return; }
+    this.scheduleNextRound();
+  }
+
+  scheduleNextRound() {
     this.phase = 'roundEnd';
     this.roundEndedAt = Date.now();
     this.roundEndsAt = this.roundEndedAt + ROUND_END_DELAY;
@@ -324,6 +349,7 @@ class DominoesRoom extends BaseRoom {
     if (!this.inGame) return;
     if (this.players.size < 2) { this.endGame([...this.players.keys()][0] || null); return; }
     if (this.phase !== 'playing') return;
+    if (this.variant) { this.variant.onPlayerLeft(this, p); return; }
     // Their tiles go back to the boneyard in a draw game (out of play in a block game); the hand goes on.
     if (this.settings.mode === 'draw') { this.boneyard.push(...p.hand); shuffle(this.boneyard); }
     this.passes.delete(p.id);
@@ -346,6 +372,7 @@ class DominoesRoom extends BaseRoom {
   autoMove(playerId) {
     const p = this.pl(playerId);
     if (this.phase !== 'playing' || this.turn !== playerId || !p) return;
+    if (this.variant) { this.variant.autoMove(this, playerId); return; }
     // Draws as many tiles as it takes, then plays or passes.
     for (let guard = 0; guard < 30; guard++) {
       const move = botMove(p.hand, this.openEnds(), { canDraw: this.canDraw(p) });
@@ -363,7 +390,7 @@ class DominoesRoom extends BaseRoom {
     if (this.phase === 'playing' && this.turn) {
       const p = this.pl(this.turn);
       const human = p && !p.isBot && !p.sim;
-      if (this.settings.turnTime) { key = `t:${this.round}:${this.turn}:${this.line.length + this.arms.reduce((n, m) => n + m.tiles.length, 0)}:${this.passes.size}`; ms = this.settings.turnTime * 1000; } else if (human && !p.connected) { key = `a:${this.moveNo}`; ms = AWAY_MS; }
+      if (this.settings.turnTime) { key = `t:${this.round}:${this.turn}:${this.placedCount()}:${this.passes.size}`; ms = this.settings.turnTime * 1000; } else if (human && !p.connected) { key = `a:${this.moveNo}`; ms = AWAY_MS; }
     }
     if (key === this.turnKey) return;
     clearTimeout(this.timers.turn);
@@ -381,6 +408,8 @@ class DominoesRoom extends BaseRoom {
     }, ms);
   }
 
+  placedCount() { return this.line.length + this.arms.reduce((n, m) => n + m.tiles.length, 0) + (this.variant?.placed(this) || 0); }
+
   driveBots(onChange) {
     const humansOnline = [...this.players.values()].some((p) => p.connected && !p.isBot && !p.sim);
     if (!humansOnline || this.phase !== 'playing') return;
@@ -394,7 +423,7 @@ class DominoesRoom extends BaseRoom {
       delete this.timers[key];
       try { if (this.moveNo === move) this.autoMove(p.id); } catch { /* the game moved on */ }
       onChange(this);
-    }, min + crypto.randomInt(max - min + 1) + (this.line.length ? 0 : 500));
+    }, min + crypto.randomInt(max - min + 1) + (this.placedCount() ? 0 : 500));
   }
 
   // ---------- views ----------
@@ -418,9 +447,9 @@ class DominoesRoom extends BaseRoom {
   viewFor(playerId) {
     const me = this.players.get(playerId);
     const myTurn = !!me && this.phase === 'playing' && this.turn === me.id;
-    const plays = myTurn ? playsFor(me.hand, this.openEnds()) : [];
-    const canDraw = myTurn && !plays.length && this.canDraw(me);
-    return {
+    const plays = myTurn && !this.variant ? playsFor(me.hand, this.openEnds()) : [];
+    const canDraw = myTurn && !plays.length && !this.variant && this.canDraw(me);
+    const view = {
       game: this.game,
       code: this.code,
       lang: this.lang,
@@ -453,7 +482,8 @@ class DominoesRoom extends BaseRoom {
       })),
       me: me ? { id: me.id, hand: [...me.hand], plays, canDraw, canPass: myTurn && !plays.length && !canDraw } : null,
     };
+    return this.variant ? this.variant.view(this, view, me) : view;
   }
 }
 
-module.exports = { DominoesRoom, SPINNERS, TILES, pipsOf, fits, playsFor, botMove, handPips, isDouble, TARGETS };
+module.exports = { DominoesRoom, MODES, VARIANTS, SPINNERS, TILES, pipsOf, fits, playsFor, botMove, handPips, isDouble, TARGETS };
