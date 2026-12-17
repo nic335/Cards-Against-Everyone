@@ -1,0 +1,113 @@
+/* ---------- Cheat (public/js/cheat.js) ---------- */
+/* Playing cards (.pc) come from president.css; seats, log and flying cards from gofish.css. */
+
+.ch-fan .pc.back { transform: rotate(-14deg) translateX(14px); }
+.ch-fan .pc.back + .pc.back { transform: rotate(-4deg) translateX(4px); }
+.ch-fan-nose { position: absolute; right: -6px; bottom: -8px; font-size: 34px; animation: fBob 1.6s ease-in-out infinite; }
+
+.ch-seat { cursor: default; }
+.ch-seat.low { box-shadow: 0 0 0 2px #ff5a5f; }
+.ch-seat.low .f-mini b { color: #ff7a7e; }
+.ch-seat.believes { opacity: .75; }
+.ch-bubble { background: #ffd23f; }
+.ch-bubble::after { border-top-color: #ffd23f; }
+
+/* The table: red felt, the pile on one side, the claim (or the reveal) in the middle. */
+.ch-table {
+  position: relative; display: flex; align-items: center; justify-content: center; gap: 18px; padding: 16px 14px; min-height: 200px; width: 100%;
+  border-radius: 28px; overflow: hidden;
+  background: radial-gradient(ellipse at 35% 40%, #8a2a35 0%, #5e1a24 55%, #3a0f16 100%);
+  box-shadow: inset 0 0 0 3px rgba(255, 255, 255, .06), inset 0 10px 40px rgba(0, 0, 0, .45);
+}
+.ch-pile { display: flex; flex-direction: column; align-items: center; gap: 6px; flex: none; }
+.ch-stack { position: relative; width: 64px; height: 90px; }
+.ch-stack .pc { --w: 60px; position: absolute; left: 2px; top: 0; transform: translate(var(--x), var(--y)) rotate(var(--a)); }
+.ch-stack .pc:last-child { animation: chLand .35s var(--ease) both; }
+@keyframes chLand { from { transform: translate(var(--x), calc(var(--y) - 30px)) rotate(calc(var(--a) - 20deg)) scale(1.2); opacity: 0; } }
+.ch-empty { position: absolute; inset: 0; display: grid; place-items: center; font-size: 30px; opacity: .35; border: 2px dashed rgba(255, 255, 255, .3); border-radius: 8px; }
+.ch-pile-n { display: flex; align-items: baseline; gap: 5px; }
+.ch-pile-n b { font-size: 20px; font-variant-numeric: tabular-nums; }
+.ch-pile-n small { color: rgba(255, 255, 255, .7); font-weight: 700; }
+
+.ch-scene { flex: 1; min-width: 0; display: grid; place-items: center; text-align: center; }
+.ch-claim { display: flex; flex-direction: column; align-items: center; gap: 6px; }
+.ch-claim-who { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ch-claim-who .avatar { width: 26px; height: 26px; }
+.ch-claim-big { display: flex; align-items: baseline; gap: 8px; font-size: 30px; font-weight: 900; text-shadow: 0 3px 12px rgba(0, 0, 0, .5); animation: pop .45s var(--ease) both; }
+.ch-claim-n { font-size: 46px; color: #ffd23f; }
+.ch-x { font-size: 22px; opacity: .6; }
+.ch-need { display: flex; gap: 6px; align-items: baseline; padding: 4px 12px; border-radius: 999px; background: rgba(0, 0, 0, .3); }
+.ch-need small { color: rgba(255, 255, 255, .7); font-weight: 700; }
+
+/* The reveal: the cards turn over one by one, each gets its mark, then the stamp lands. */
+.ch-rev { display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.ch-rev-who { display: flex; align-items: center; gap: 6px; font-size: 14px; }
+.ch-rev-who .avatar { width: 26px; height: 26px; }
+.ch-rev-claim { font-weight: 800; color: rgba(255, 255, 255, .85); }
+.ch-rev-cards { display: flex; gap: 8px; justify-content: center; perspective: 600px; }
+.ch-flip { position: relative; --w: 58px; width: var(--w); height: calc(var(--w) * 1.4); }
+.ch-flip-in { position: absolute; inset: 0; transform-style: preserve-3d; animation: chFlip .5s var(--ease) both; animation-delay: calc(.25s + var(--i) * .22s); }
+.ch-face { position: absolute !important; inset: 0; backface-visibility: hidden; --w: 58px; }
+.ch-face.front-face { transform: rotateY(180deg); }
+@keyframes chFlip { from { transform: rotateY(0); } to { transform: rotateY(180deg); } }
+.ch-mark { position: absolute; right: -7px; top: -7px; width: 22px; height: 22px; border-radius: 50%; display: grid; place-items: center; font-weight: 900; font-size: 13px; color: #fff; animation: pop .3s var(--ease) both; animation-delay: calc(.6s + var(--i) * .22s); }
+.ch-mark.ok { background: #2bb673; }
+.ch-mark.bad { background: #e63946; box-shadow: 0 0 14px rgba(230, 57, 70, .8); }
+.ch-stamp {
+  font-size: 34px; font-weight: 900; letter-spacing: .06em; text-transform: uppercase; padding: 2px 16px; border: 4px solid; border-radius: 10px;
+  transform: rotate(-8deg); animation: chStamp .45s cubic-bezier(.2, 1.6, .4, 1) both; animation-delay: var(--d);
+}
+.ch-rev.lie .ch-stamp { color: #ff4d5a; border-color: #ff4d5a; text-shadow: 0 0 18px rgba(255, 77, 90, .6); }
+.ch-rev.true .ch-stamp { color: #5ef0a0; border-color: #5ef0a0; text-shadow: 0 0 18px rgba(94, 240, 160, .5); }
+@keyframes chStamp { from { transform: rotate(-8deg) scale(3); opacity: 0; } to { transform: rotate(-8deg) scale(1); opacity: 1; } }
+.ch-rev-take { font-weight: 800; font-size: 14px; animation: chFade .4s both; animation-delay: var(--d); }
+.ch-rev.lie { animation: chShake .4s both; animation-delay: calc(var(--d, 1s)); }
+@keyframes chShake { 25% { transform: translateX(-6px); } 50% { transform: translateX(6px); } 75% { transform: translateX(-3px); } }
+@keyframes chFade { from { opacity: 0; transform: translateY(6px); } }
+
+/* The call bar: countdown and the big red button. */
+.ch-callbar { display: flex; flex-direction: column; align-items: center; gap: 8px; width: 100%; }
+.ch-callbar:empty { display: none; }
+.ch-timer { width: min(420px, 90%); height: 6px; border-radius: 3px; background: rgba(255, 255, 255, .12); overflow: hidden; }
+.ch-timer i { display: block; height: 100%; background: linear-gradient(90deg, #ffd23f, #ff4d5a); transform-origin: left; animation: chDrain linear both; }
+@keyframes chDrain { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+.ch-btns { display: flex; gap: 10px; justify-content: center; flex-wrap: wrap; }
+.ch-call {
+  background: linear-gradient(180deg, #ff4d5a, #c81d2b); color: #fff; font-size: 20px; font-weight: 900; padding: 12px 28px; border: 0;
+  box-shadow: 0 6px 0 #7e0f19, 0 10px 24px rgba(230, 57, 70, .45); animation: chPulse 1.2s ease-in-out infinite;
+}
+.ch-call:active { transform: translateY(4px); box-shadow: 0 2px 0 #7e0f19; }
+@keyframes chPulse { 50% { transform: scale(1.05); } }
+.ch-wait { color: var(--muted); font-weight: 700; font-size: 13px; }
+
+/* The hand: every card visible, tap to pick up to four. */
+.ch-ranks { display: flex; align-items: center; justify-content: center; gap: 6px; flex-wrap: wrap; }
+.ch-ranks:empty { display: none; }
+.ch-ranks small { color: var(--muted); font-weight: 700; }
+.ch-rank { min-width: 42px; padding: 6px 10px; border-radius: 10px; border: 1px solid var(--line); background: var(--bg2); color: inherit; font: inherit; font-weight: 900; }
+.ch-rank.on { background: var(--accent); color: #111; border-color: var(--accent); }
+.ch-hand { display: flex; flex-wrap: nowrap; justify-content: center; padding: 16px 10px 4px; max-width: 100%; }
+/* Cards overlap more as the hand grows: each button shrinks, its card stays full size on top of the next. */
+.ch-card { --w: 58px; flex: 0 1 var(--w); min-width: 10px; background: none; border: 0; padding: 0; margin: 0; transition: transform .18s var(--ease); position: relative; }
+.ch-card:last-child { flex: none; width: var(--w); }
+.ch-card .pc { --w: inherit; }
+.ch-card.selected { transform: translateY(-14px); z-index: 1; }
+.ch-card.selected .pc { box-shadow: 0 0 0 3px var(--accent), 0 8px 18px rgba(0, 0, 0, .5); }
+.ch-hand.waiting .ch-card { opacity: .9; }
+
+.ch-res-stats { display: block; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+
+/* The TV: bigger table. */
+.ch-tv .ch-table { min-height: 320px; }
+.ch-tv .ch-flip, .ch-tv .ch-face { --w: 90px; }
+.ch-tv .ch-stack { transform: scale(1.4); }
+.ch-tv .ch-stamp { font-size: 52px; }
+
+body.fx-calm .ch-call, body.fx-calm .ch-rev.lie { animation: none; }
+@media (max-width: 520px) {
+  .ch-table { flex-direction: column; gap: 10px; min-height: 0; padding: 12px; }
+  .ch-pile { flex-direction: row; }
+  .ch-stack { width: 52px; height: 72px; }
+  .ch-stack .pc { --w: 48px; }
+  .ch-card { --w: 52px; }
+}
