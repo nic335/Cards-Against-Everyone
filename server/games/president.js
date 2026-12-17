@@ -181,6 +181,7 @@ class PresidentRoom extends BaseRoom {
   }
 
   start(by) {
+    this.recorded = false;
     this.requireHost(by);
     if (this.phase !== 'lobby' && this.phase !== 'gameOver') throw new GameError('game_in_progress');
     if (this.players.size < 3) throw new GameError('need_players');
@@ -389,6 +390,7 @@ class PresidentRoom extends BaseRoom {
     this.phase = 'gameOver';
     this.turn = null;
     this.gameWinnerId = winnerId;
+    this.recordGame({ score: (p) => p.points });
   }
 
   addLog(entry) {

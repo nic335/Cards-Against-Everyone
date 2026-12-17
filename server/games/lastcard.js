@@ -173,6 +173,7 @@ class LastCardRoom extends BaseRoom {
   }
 
   start(by) {
+    this.recorded = false;
     this.requireHost(by);
     if (this.inGame) throw new GameError('game_in_progress');
     if (this.players.size < 2) throw new GameError('need_players');
@@ -482,6 +483,7 @@ class LastCardRoom extends BaseRoom {
     this.phase = 'gameOver';
     this.turn = null;
     this.gameWinnerId = winnerId;
+    this.recordGame({ score: (p) => p.points });
   }
 
   // ---------- leaving and dropping out ----------

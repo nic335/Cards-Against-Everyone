@@ -144,6 +144,7 @@ class GoFishRoom extends BaseRoom {
   }
 
   start(by) {
+    this.recorded = false;
     this.requireHost(by);
     if (this.inGame) throw new GameError('game_in_progress');
     if (this.players.size < MIN_PLAYERS) throw new GameError('need_players');
@@ -284,6 +285,7 @@ class GoFishRoom extends BaseRoom {
     const most = Math.max(0, ...players.map((p) => p.books.length));
     this.winners = most ? players.filter((p) => p.books.length === most).map((p) => p.id) : [];
     this.gameWinnerId = this.winners[0] || null;
+    this.recordGame({ score: (p) => p.books.length, winners: this.winners });
     this.results = [...players].sort((a, b) => b.books.length - a.books.length)
       .map((p) => ({ playerId: p.id, name: p.name, books: p.books.length, ranks: [...p.books] }));
     this.moveNo += 1;

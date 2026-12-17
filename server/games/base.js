@@ -5,6 +5,7 @@
 // class and still carries its own copy of this plumbing.)
 const crypto = require('crypto');
 const { GameError, MUSIC_STYLES } = require('../game');
+const results = require('../results');
 
 const RECONNECT_GRACE = 120000; // how long a dropped player keeps their lobby seat (and the host role)
 const SIM_NAMES = ['Bender', 'Marvin', 'HAL', 'Wall-E', 'Gizmo', 'Data', 'Clippy', 'R2', 'Robocop', 'Optimus', 'Siri-ously', 'Tamagotchi'];
@@ -69,6 +70,30 @@ class BaseRoom {
   // A player dropped out or came back.
   onConnection() {}
   get inGame() { return this.phase !== 'lobby' && this.phase !== 'gameOver'; }
+
+  // ---------- results for the player profiles ----------
+  // Call once when a game ends (after gameWinnerId is set). score(p) = the player's final score;
+  // low = lowest score is best; winners = ids that won (default [gameWinnerId]); extra = anything the
+  // game wants to keep (small). Places: winners first, then by score; equal scores share a place.
+  // Not recorded with the dev's sim players in the room, without a human, or twice for one game.
+  recordGame({ score = () => 0, low = false, winners, variant, extra } = {}) {
+    const all = [...this.players.values()];
+    if (this.recorded || all.some((p) => p.sim) || !all.some((p) => !p.isBot) || all.length < 2) return null;
+    this.recorded = true; // reset by start()
+    const won = new Set((winners || [this.gameWinnerId]).filter(Boolean));
+    const rows = all.map((p) => ({ name: p.name, score: Number(score(p)) || 0, bot: !!p.isBot, won: won.has(p.id) }));
+    rows.sort((a, b) => (b.won - a.won) || (low ? a.score - b.score : b.score - a.score));
+    rows.forEach((r, i) => {
+      const prev = rows[i - 1];
+      r.place = prev && !!prev.won === !!r.won && prev.score === r.score ? prev.place : i + 1;
+      if (!r.bot) delete r.bot;
+      if (!r.won) delete r.won;
+    });
+    return results.record({
+      game: this.game, ...(variant ? { variant } : {}), room: this.code, lang: this.lang, rounds: this.round || 0,
+      ...(low ? { low: true } : {}), players: rows, ...(extra ? { extra } : {}),
+    });
+  }
 
   // ---------- players ----------
   addPlayer(name, extra = {}) {
