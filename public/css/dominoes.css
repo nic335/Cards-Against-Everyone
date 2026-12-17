@@ -80,12 +80,19 @@
   box-shadow: inset 0 0 0 6px #3a2618, inset 0 0 0 8px #5b3c26, inset 0 12px 40px rgba(0, 0, 0, .45), 0 18px 40px rgba(0, 0, 0, .45);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; box-sizing: border-box;
 }
-.d-line { width: 100%; display: flex; justify-content: center; min-height: 90px; align-items: center; }
-.d-snake { display: flex; flex-direction: column; gap: calc(var(--s) * .3); max-width: 100%; }
-.d-row { display: flex; align-items: center; gap: calc(var(--s) * .08); height: calc(var(--s) * 2); }
-.d-row.rev { flex-direction: row-reverse; }
-.d-snake .d-tile { transition: transform .3s var(--ease); }
-.d-snake .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
+/* The board: a window on the line of play, which can be zoomed and dragged (camera in dominoes.js). */
+.d-view {
+  position: relative; width: 100%; height: clamp(150px, 30vh, 300px); overflow: hidden; touch-action: none; cursor: grab;
+  border-radius: 18px; user-select: none; -webkit-user-select: none;
+}
+.d-view.dragging { cursor: grabbing; }
+.d-view.empty { cursor: default; display: grid; place-items: center; }
+.d-view.empty .d-world { position: static; transform: none !important; }
+.d-view.empty .d-zoom, .d-view.empty .d-zoom-hint { display: none; }
+.d-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; will-change: transform; }
+.d-world.smooth { transition: transform .45s var(--ease); }
+.d-row { display: flex; align-items: center; gap: calc(var(--s) * .08); height: calc(var(--s) * 2.2); padding: 0 calc(var(--s) * .3); width: max-content; }
+.d-row .d-tile.d-drop { animation: dDrop .55s var(--ease) both; z-index: 2; }
 @keyframes dDrop {
   0% { transform: translateY(-50px) scale(1.5) rotate(-10deg); opacity: 0; filter: drop-shadow(0 20px 12px rgba(0, 0, 0, .5)); }
   60% { opacity: 1; }
@@ -96,6 +103,16 @@
   border: 2px dashed var(--accent); background: rgba(255, 210, 63, .14); visibility: hidden; cursor: pointer;
 }
 .d-end.on { visibility: visible; animation: dEnd 1s ease-in-out infinite alternate; }
+/* Zoom buttons (− fit +) and a one-line hint until the player first moves the board. */
+.d-zoom { position: absolute; left: 10px; top: 10px; display: flex; gap: 4px; z-index: 3; }
+.d-zoom button {
+  width: 34px; height: 34px; border-radius: 10px; border: 1px solid rgba(255, 255, 255, .25); background: rgba(0, 0, 0, .35);
+  color: #fff; font-weight: 900; font-size: 18px; line-height: 1; padding: 0; backdrop-filter: blur(4px);
+}
+.d-zoom button:active { transform: scale(.92); }
+.d-view:not(.manual) .d-zoom [data-z="fit"] { opacity: .45; }
+.d-zoom-hint { position: absolute; left: 0; right: 0; bottom: 8px; text-align: center; color: #d6eee2; font-size: 11.5px; font-weight: 700; opacity: .7; pointer-events: none; transition: opacity .4s; }
+.d-zoom-hint.gone { opacity: 0; }
 @keyframes dEnd { to { background: rgba(255, 210, 63, .38); box-shadow: 0 0 18px rgba(255, 210, 63, .6); } }
 
 .d-empty { --s: 18px; display: flex; flex-direction: column; align-items: center; gap: 4px; opacity: .55; }
@@ -160,6 +177,8 @@
 /* The TV screen: no hand, everything bigger. */
 .d-tv { max-width: none; }
 .d-tv .d-table { max-width: 1500px; min-height: 52vmin; padding: 4vmin 3vmin 2.5vmin; }
+.d-tv .d-view { height: 38vmin; cursor: default; }
+.d-tv .d-zoom, .d-tv .d-zoom-hint { display: none; }
 .d-tv .d-seat .avatar { width: 5vmin; height: 5vmin; font-size: 2.4vmin; }
 .d-tv .d-seat-txt b { font-size: 2.4vmin; max-width: none; }
 .d-tv .d-seat-txt small { font-size: 1.7vmin; }
