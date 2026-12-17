@@ -5,8 +5,8 @@
 //
 // Rules used here: ranks run 3 (low) ... K, A, 2 (high); suits don't matter. The leader plays one
 // card or a set of the same rank (pair, three, four); each next player plays as many cards of a
-// higher rank, or passes and sits out the rest of that trick. A 2 can't be beaten, so it ends the
-// trick at once. When everyone else passed, the last player to play leads again (if they went out,
+// higher rank, or passes and sits out the rest of that trick. 2s cut: one 2 beats a single or a
+// pair, two 2s beat three or four of a kind (cutCount). A 2 can't be beaten, so it ends the trick at once. When everyone else passed, the last player to play leads again (if they went out,
 // the next player still holding cards does). Round 1 is led by whoever holds the 3 of clubs, later
 // rounds by the Asshole. Option: playing the same rank as the top skips the next player.
 // Each round gives points by finishing place (last = 0, then 1, 2...); the most points after the
@@ -22,6 +22,8 @@ const valueOf = (c) => RANKS.indexOf(rankOf(c));
 const byValue = (a, b) => valueOf(a) - valueOf(b) || SUITS.indexOf(a.slice(-1)) - SUITS.indexOf(b.slice(-1));
 const sortHand = (hand) => hand.sort(byValue);
 const newDeck = () => RANKS.flatMap((r) => SUITS.map((s) => r + s));
+// How many 2s cut a set of this many cards: one for a single or a pair, two for three or four.
+const cutCount = (n) => Math.ceil(n / 2);
 const isCard = (c) => typeof c === 'string' && SUITS.includes(c.slice(-1)) && RANKS.includes(rankOf(c));
 
 const MAX_SEATS = 8;
@@ -59,6 +61,7 @@ function playError(cards, pile, equalSkip) {
   const v = valueOf(cards[0]);
   if (!cards.every((c) => valueOf(c) === v)) return 'same_rank';
   if (!pile) return null;
+  if (v === TOP && pile.value !== TOP && cards.length === cutCount(pile.count)) return null; // cut with 2s
   if (cards.length !== pile.count) return 'wrong_card_count';
   if (v > pile.value || (equalSkip && v === pile.value)) return null;
   return 'too_low';
@@ -87,6 +90,13 @@ function botMove(hand, pile, { equalSkip = false, ownerLeft = 13 } = {}) {
     return { cards: lead.cards };
   }
   const ok = groups.filter((g) => g.cards.length >= pile.count && (g.value > pile.value || (equalSkip && g.value === pile.value)));
+  const twos = groups.find((g) => g.value === TOP);
+  const cut = cutCount(pile.count);
+  if (pile.count > 1 && pile.value !== TOP && twos && twos.cards.length >= cut && !ok.some((g) => g.value !== TOP)) {
+    // Only 2s can answer this set: cut it when going out or close to it, or when the hand is small.
+    if (hand.length === cut || hand.length - cut <= 4 || ownerLeft <= 2) return { cards: twos.cards.slice(0, cut) };
+    return { pass: true };
+  }
   if (!ok.length) return { pass: true };
   // Playing these would empty the hand: always do it.
   const finishing = ok.find((g) => g.cards.length === pile.count && hand.length === pile.count);
@@ -549,4 +559,4 @@ class PresidentRoom extends BaseRoom {
   }
 }
 
-module.exports = { PresidentRoom, RANKS, SUITS, valueOf, playError, botMove, botGive, swapPlan, titlesFor, newDeck };
+module.exports = { PresidentRoom, RANKS, SUITS, valueOf, cutCount, playError, botMove, botGive, swapPlan, titlesFor, newDeck };

@@ -41,6 +41,12 @@ test('rules: legal plays, ranks with 2 on top, sets must match in size', () => {
   assert.strictEqual(playError(['9H', '9S'], pile), 'too_low');
   assert.strictEqual(playError(['9H', '9S'], pile, true), null, 'equal rank allowed with the skip rule');
   assert.strictEqual(playError(['KH'], pile), 'wrong_card_count');
+  // 2s cut: one 2 on a pair, two 2s on three or four of a kind (not one).
+  assert.strictEqual(playError(['2H'], { count: 2, value: valueOf('KC') }), null);
+  assert.strictEqual(playError(['2H', '2S'], { count: 4, value: valueOf('9C') }), null);
+  assert.strictEqual(playError(['2H', '2S'], { count: 3, value: valueOf('9C') }), null);
+  assert.strictEqual(playError(['2H'], { count: 3, value: valueOf('9C') }), 'wrong_card_count');
+  assert.strictEqual(playError(['2H'], { count: 2, value: valueOf('2C') }), 'wrong_card_count', 'nothing cuts 2s');
   assert.ok(valueOf('2C') > valueOf('AC') && valueOf('AC') > valueOf('KC') && valueOf('3C') === 0);
   assert.deepStrictEqual(titlesFor(3), ['president', 'citizen', 'asshole']);
   assert.deepStrictEqual(titlesFor(5), ['president', 'vicePresident', 'citizen', 'viceAsshole', 'asshole']);
@@ -55,6 +61,8 @@ test('bots: shed low cards, keep sets, save 2s, give back their worst', () => {
   assert.deepStrictEqual(botMove(['4C', '9D', '9H', 'JS', '2C'], pile).cards, ['JS'], 'a single before breaking a pair');
   assert.ok(botMove(['3C', '4D', '5H', '6S', '7C', '2C'], { count: 1, value: valueOf('AC') }).pass, 'keeps its 2 early on');
   assert.deepStrictEqual(botMove(['2C'], { count: 1, value: valueOf('AC') }).cards, ['2C'], 'goes out with it');
+  assert.deepStrictEqual(botMove(['5C', '2D'], { count: 2, value: valueOf('KC') }).cards, ['2D'], 'cuts a pair with a 2 to go out');
+  assert.deepStrictEqual(botMove(['2D', '2S', 'AC'], { count: 4, value: valueOf('9C') }).cards, ['2D', '2S'], 'two 2s on a four');
   assert.deepStrictEqual(botGive(['3C', '3D', '5H', '9S', 'AC'], 2), ['5H', '9S']);
 });
 
@@ -97,6 +105,14 @@ test('passing, trick won by the last player, and a 2 ends the trick at once', ()
   r.play(c.id, ['2H']);
   assert.strictEqual(r.pile, null, 'a 2 ends the trick');
   assert.strictEqual(r.turn, c.id);
+  // A single 2 cuts a pair, and its player leads next.
+  a.hand = ['9C', '9D', 'KC']; b.hand = ['2D', '4S', '6D']; c.hand = ['7H', '8H'];
+  r.turn = a.id;
+  r.play(a.id, ['9C', '9D']);
+  assert.throws(() => r.play(b.id, ['2D', '4S']), /same_rank/);
+  r.play(b.id, ['2D']);
+  assert.strictEqual(r.pile, null);
+  assert.strictEqual(r.turn, b.id);
 });
 
 test('same rank skips the next player when that rule is on', () => {
@@ -247,7 +263,7 @@ test('sockets: a President game against bots, from create to game over', async (
         const res = m.pass && st.pile ? await s.call('pres:pass') : await s.call('pres:play', { cards: m.cards || [st.me.hand[0]] });
         if (!res.ok && res.error !== 'not_your_turn') throw new Error(res.error);
       } else if (st.phase === 'swapping' && st.me.swap?.role === 'high' && !st.me.swap.done) {
-        assert.strictEqual(st.me.hand.length, 13 + st.me.swap.count);
+        assert.ok(st.me.swap.taken.every((c) => st.me.hand.includes(c)), 'the best cards arrived');
         await s.call('pres:give', { cards: give(st.me.hand, st.me.swap.count) });
       } else if (st.phase === 'roundEnd' && s === host) {
         assert.strictEqual(st.results.length, 5);

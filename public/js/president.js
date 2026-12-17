@@ -9,6 +9,8 @@ const RANKS = ['3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K', 'A', '2']
 const SUIT = { C: '♣', D: '♦', H: '♥', S: '♠' };
 const rankOf = (c) => c.slice(0, -1);
 const valueOf = (c) => RANKS.indexOf(rankOf(c));
+const TOP = RANKS.length - 1; // the 2
+const cutCount = (n) => Math.ceil(n / 2); // 2s needed to cut a set (server/games/president.js)
 const TITLE_ICON = { president: '👑', vicePresident: '🎩', citizen: '🙂', viceAsshole: '🥴', asshole: '💩' };
 export const TURN_TIMES = [0, 15, 20, 30, 45, 60];
 
@@ -239,7 +241,8 @@ export function Table(api) {
       if (ui.sel.includes(c)) ui.sel = ui.sel.filter((x) => x !== c);
       else {
         const same = s.me.hand.filter((x) => rankOf(x) === rankOf(c));
-        const need = s.turn === s.me.id && s.pile ? s.pile.count : 0;
+        const cuts = s.pile && valueOf(c) === TOP && s.pile.value !== TOP;
+        const need = s.turn === s.me.id && s.pile ? (cuts ? cutCount(s.pile.count) : s.pile.count) : 0;
         if (ui.sel.length && rankOf(ui.sel[0]) !== rankOf(c)) ui.sel = [];
         if (need && ui.sel.length === 0) ui.sel = [c, ...same.filter((x) => x !== c)].slice(0, need);
         else if (need && ui.sel.length >= need) ui.sel = [...ui.sel.slice(1), c];
@@ -256,6 +259,7 @@ export function Table(api) {
     if (!cards.length || cards.length > 4 || !cards.every((c) => rankOf(c) === rankOf(cards[0]))) return false;
     if (!s.pile) return true;
     const v = valueOf(cards[0]);
+    if (v === TOP && s.pile.value !== TOP && cards.length === cutCount(s.pile.count)) return true;
     return cards.length === s.pile.count && (v > s.pile.value || (s.settings.equalSkip && v === s.pile.value));
   }
   // A card can be part of a legal play right now (when following).
@@ -264,6 +268,7 @@ export function Table(api) {
     if (!myTurn() || !s.pile) return true;
     const v = valueOf(c);
     const n = s.me.hand.filter((x) => rankOf(x) === rankOf(c)).length;
+    if (v === TOP && s.pile.value !== TOP && n >= cutCount(s.pile.count)) return true;
     return n >= s.pile.count && (v > s.pile.value || (s.settings.equalSkip && v === s.pile.value));
   }
 
