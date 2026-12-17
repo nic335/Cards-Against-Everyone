@@ -42,9 +42,9 @@ app.use('/api', (req, res, next) => {
 // where the version changes whenever a JS/CSS file changes. A phone that cached an older copy then
 // has to download the new code instead of quietly running the old one.
 const PUBLIC = path.join(__dirname, '..', 'public');
-const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president', 'gofish'];
+const MODULES = ['app', 'ui', 'i18n', 'audio', 'confetti', 'cast', 'president', 'lastcard', 'gofish'];
 function buildVersion() {
-  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css', 'css/gofish.css'];
+  const files = [...MODULES.map((m) => `js/${m}.js`), 'css/style.css', 'css/president.css', 'css/lastcard.css', 'css/gofish.css'];
   const sig = files.map((f) => { const s = fs.statSync(path.join(PUBLIC, f)); return `${f}:${s.size}:${s.mtimeMs}`; }).join('|');
   return crypto.createHash('sha1').update(sig).digest('hex').slice(0, 10);
 }
@@ -58,6 +58,7 @@ function appPage(req, res) {
     .replace('/css/style.css', `/css/style.css?v=${v}`)
     .replace('/css/president.css', `/css/president.css?v=${v}`)
     .replace('/css/gofish.css', `/css/gofish.css?v=${v}`)
+    .replace('/css/lastcard.css', `/css/lastcard.css?v=${v}`)
     .replace('</title>', CAST_APP_ID ? `</title>\n  <meta name="cast-app-id" content="${CAST_APP_ID}">` : '</title>')
     .replace('<script type="module" src="/js/app.js">', `<script type="importmap">${importMap}</script>\n  <script type="module" src="/js/app.js?v=${v}">`);
   res.set('Cache-Control', 'no-cache').type('html').send(html);
@@ -676,6 +677,16 @@ io.on('connection', (socket) => {
   handle('fish:ask', ({ targetId, rank } = {}) => { const { room, pid } = current('gofish'); return room.ask(pid, targetId, rank); });
   handle('fish:addBot', () => { const { room, pid } = current('gofish'); room.addBot(pid); });
   handle('fish:removeBot', ({ playerId } = {}) => { const { room, pid } = current('gofish'); room.removeBot(pid, playerId); });
+  // ---------- Last Card (server/games/lastcard.js) ----------
+  handle('lc:play', ({ card, color }) => { const { room, pid } = current('lastcard'); room.play(pid, card, color); });
+  handle('lc:draw', () => { const { room, pid } = current('lastcard'); return room.draw(pid); });
+  handle('lc:keep', () => { const { room, pid } = current('lastcard'); room.keep(pid); });
+  handle('lc:take', () => { const { room, pid } = current('lastcard'); room.take(pid); });
+  handle('lc:challenge', () => { const { room, pid } = current('lastcard'); room.challenge(pid); });
+  handle('lc:call', () => { const { room, pid } = current('lastcard'); room.call(pid); });
+  handle('lc:catch', ({ playerId }) => { const { room, pid } = current('lastcard'); room.catchOut(pid, playerId); });
+  handle('lc:addBot', () => { const { room, pid } = current('lastcard'); room.addBot(pid); });
+  handle('lc:removeBot', ({ playerId }) => { const { room, pid } = current('lastcard'); room.removeBot(pid, playerId); });
   handle('game:redraw', () => { const { room, pid } = current('cah'); room.redraw(pid); });
   handle('game:dump', ({ on } = {}) => { const { room, pid } = current('cah'); return { done: room.voteDump(pid, on !== false) }; });
   handle('game:force', () => { const { room, pid } = current('cah'); room.forceJudging(pid); });

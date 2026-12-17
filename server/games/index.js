@@ -5,6 +5,7 @@
 const { Room } = require('../game');
 const { driveBots } = require('../bots');
 const { PresidentRoom } = require('./president');
+const { LastCardRoom } = require('./lastcard');
 const { GoFishRoom } = require('./gofish');
 
 const GAMES = {
@@ -25,6 +26,12 @@ const GAMES = {
   president: {
     Room: PresidentRoom,
     maxSeats: 8,
+    drive: (room, onChange) => room.driveBots(onChange),
+    adopt: (room, old) => (old.id === 'rando' ? null : room.adoptPlayer(old)),
+  },
+  lastcard: {
+    Room: LastCardRoom,
+    maxSeats: 10,
     drive: (room, onChange) => room.driveBots(onChange),
     adopt: (room, old) => (old.id === 'rando' ? null : room.adoptPlayer(old)),
   },

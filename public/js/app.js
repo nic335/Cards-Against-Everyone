@@ -3,6 +3,7 @@ import { burst, fireworks } from './confetti.js';
 import * as fx from './fx.js';
 import * as pres from './president.js';
 import * as fish from './gofish.js';
+import * as lastcard from './lastcard.js';
 import * as audio from './audio.js';
 import { initCast, castRoom, castStatus, castDevice, onCastChange, toggleCast } from './cast.js';
 import {
@@ -66,8 +67,12 @@ const GAMES = [
   { id: 'cah', icon: '🃏' },
   { id: 'president', icon: '👑' },
   { id: 'gofish', icon: '🐟' },
+  { id: 'lastcard', icon: '🌈' },
 ];
 const gameOf = (s) => s?.game || 'cah';
+// The card table games (everything but Cards Against Humanity): each one's screen module.
+const TABLE_GAMES = { president: pres, lastcard, gofish: fish };
+const tableGame = (s) => TABLE_GAMES[gameOf(s)] || null;
 const gameIcon = (id) => GAMES.find((g) => g.id === id)?.icon || '🃏';
 const homeGame = {
   get: () => (GAMES.some((g) => g.id === localStorage.getItem('cae.game')) ? localStorage.getItem('cae.game') : 'cah'),
@@ -215,7 +220,7 @@ function tickClocks() {
   const key = `${state?.round}:${state?.phase}:${state?.moveNo ?? ''}:${sec}`;
   if (key === lastTick) return;
   lastTick = key;
-  if (gameOf(state) !== 'cah' && !urgent) return; // a clock on every move: only tick for whoever has to play
+  if (tableGame(state) && !urgent) return; // a clock on every move: only tick for whoever has to play
   if (sec > 0) audio.sfx('tick', (10 - sec) / 9); else audio.sfx('timeUp');
   // The last three seconds count down in big numbers for whoever still has to act (and the TV).
   if (urgent && sec > 0 && sec <= 3) fx.countdown(sec);
@@ -226,6 +231,7 @@ function onTheClock() {
   if (!state) return false;
   if (WATCH) return true;
   const meId = state.me?.id;
+  if (gameOf(state) === 'lastcard') return lastcard.onTheClock(state);
   if (gameOf(state) === 'president') {
     if (state.phase === 'playing') return state.turn === meId;
     return state.phase === 'swapping' && state.me?.swap?.role === 'high' && !state.me.swap.done;
@@ -314,21 +320,21 @@ const quipFor = (s) => { const q = t('quips'); return q[hashStr(`${s.code}|${s.r
 
 function screenKey() {
   if (locked) return 'lock';
-  const table = { president: 'pgame', gofish: 'fgame' }[gameOf(state)];
-  if (WATCH) return table || 'stream';
+  if (WATCH) return tableGame(state) ? `pgame-${gameOf(state)}` : 'stream';
   if (location.hash === '#/workshop') return 'workshop';
   if (!state) return 'home';
   if (location.hash === '#/library' && libOn()) return 'library';
-  if (state.phase === 'lobby') return { president: 'lobby-p', gofish: 'lobby-f' }[gameOf(state)] || 'lobby'; // a new game: a new lobby
+  if (state.phase === 'lobby') return tableGame(state) ? `lobby-${gameOf(state)}` : 'lobby'; // a new game: a new lobby
   if (state.phase === 'gameOver' && !holdingFinal()) return 'over';
-  return table || 'game';
+  return tableGame(state) ? `pgame-${gameOf(state)}` : 'game';
 }
 
 const presApi = { getState: () => state, act, leaveGame: () => leaveGame(), soundButton: (id) => soundButton(id), bindSound: (r) => bindSound(r), WATCH };
 const screens = {
   lock: Lock, home: Home, lobby: Lobby, game: Game, over: GameOver, workshop: Workshop, stream: Stream, library: Library,
-  pgame: () => pres.Table(presApi), 'lobby-p': Lobby,
-  fgame: () => fish.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-f': Lobby,
+  'pgame-president': () => pres.Table(presApi), 'lobby-president': Lobby,
+  'pgame-lastcard': () => lastcard.Table(presApi), 'lobby-lastcard': Lobby,
+  'pgame-gofish': () => fish.Table({ ...presApi, podiumHTML, animatePodium }), 'lobby-gofish': Lobby,
 };
 
 function render() {
@@ -412,7 +418,7 @@ function celebrate(w, mine, final) {
 // Emoji reactions: a small button on the side opens a tray; everyone in the room (and the TV) sees them float up.
 let reactEl = null;
 function reactButton(key) {
-  const show = !WATCH && !!state?.me && (key === 'lobby' || key === 'lobby-p' || key === 'game' || key === 'pgame' || key === 'over');
+  const show = !WATCH && !!state?.me && (key === 'over' || key === 'game' || key.startsWith('lobby') || key.startsWith('pgame'));
   if (!show) { reactEl?.classList.add('hidden'); return; }
   if (!reactEl) {
     reactEl = h(`<div class="react-dock"><div class="react-tray" role="group" aria-label="${esc(t('reactions'))}">
@@ -449,8 +455,7 @@ function effects() {
     if (state.phase === 'lobby') for (const x of state.players) if (!p.players.some((y) => y.id === x.id) && x.id !== meId) fx.floatEmoji('👋', x.name);
   }
   if (gameOf(state) !== gameOf(p)) { toast(t('gameSwitched', t(`game_${gameOf(state)}`))); audio.sfx('shuffle'); return; }
-  if (gameOf(state) === 'president') { pres.effects(state, p, { WATCH }); return; }
-  if (gameOf(state) === 'gofish') { fish.effects(state, p, { WATCH }); return; }
+  if (tableGame(state)) { tableGame(state).effects(state, p, { WATCH }); return; }
   if (state.phase === 'playing' && p.phase !== 'playing' && p.phase !== 'judging' && p.phase !== 'roundEnd') fx.resetStreak();
   if (current?.key === 'library' && p.phase === 'lobby' && state.phase === 'playing') { toast(t('gameStartedLib')); vibrate([30, 40, 30]); }
   if (state.dump && p.dump) {
@@ -596,9 +601,9 @@ function Home() {
   const game = homeGame.get();
   const fan = game === 'president'
     ? `<div class="fan p-fan">${pres.playingCard('2H')}${pres.playingCard('AS')}${pres.playingCard('3C')}</div>`
-    : game === 'gofish'
-      ? `<div class="fan p-fan f-fan">${pres.playingCard('7H')}${pres.playingCard('7S')}${pres.playingCard('7D')}<span class="f-fan-fish">🐟</span></div>`
-      : `<div class="fan">
+    : game === 'lastcard' ? lastcard.homeFan()
+    : game === 'gofish' ? fish.homeFan()
+    : `<div class="fan">
       ${cardHTML({ type: 'white', text: fr ? 'Une raclette à 3 h du matin.' : 'A disappointing birthday party.' })}
       ${cardHTML({ type: 'black', text: fr ? 'Ce soir, entre amis : _.' : 'What ruins friendships faster than _?' })}
       ${cardHTML({ type: 'white', text: fr ? 'Ce jeu de cartes.' : 'This card game.' })}
@@ -611,7 +616,7 @@ function Home() {
     </div>
     ${fan}
     <h1 class="logo">${esc(words.slice(0, 2).join(' '))}<br>${esc(words.slice(2).join(' '))}</h1>
-    <p class="tagline">${esc({ president: t('p_tagline'), gofish: t('f_tagline') }[game] || t('tagline'))}</p>
+    <p class="tagline">${esc({ president: t('p_tagline'), gofish: t('f_tagline'), lastcard: t('l_tagline') }[game] || t('tagline'))}</p>
     <div class="game-switch" role="group" aria-label="${esc(t('gameSwitch'))}">
       ${GAMES.map((g) => `<button data-game="${g.id}" class="${g.id === game ? 'on' : ''}"><span class="gs-ic">${g.icon}</span>${esc(t(`game_${g.id}`))}</button>`).join('')}
     </div>
@@ -775,10 +780,8 @@ function bindKicks(container) {
 }
 
 function Lobby() {
-  // Card games other than CAH: their settings, rules and bots come from their module.
-  const mod = { president: pres, gofish: fish }[gameOf(state)] || null;
-  const isPres = !!mod;
-  const T = { president: { bot: 'pres', need: 'p_needPlayers', min: 3, add: 'p_addBot', rm: 'p_removeBot' }, gofish: { bot: 'fish', need: 'f_needPlayers', min: 2, add: 'f_addBot', rm: 'f_removeBot' } }[gameOf(state)];
+  const tg = tableGame(state); // President, Last Card...
+  const isPres = !!tg;
   const el = h(`<div class="screen lobby ${isPres ? 'p-lobby' : ''}">
     <div class="topbar">
       <button class="icon-btn" id="leave" aria-label="${esc(t('leave'))}">${ICONS.leave}</button>
@@ -872,8 +875,8 @@ function Lobby() {
         <select class="select" data-music ${dis}>${styleOptions(s.musicStyle)}</select></div>`;
     if (isPres) {
       box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3><div class="settings-grid">
-        ${mod.settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime })}${common}</div></div>
-        <div class="packs-panel p-rules-col">${mod.rulesHTML()}</div>`;
+        ${tg.settingsHTML(s, dis, { stepper, cycle, sw, fmtTurnTime })}${common}</div></div>
+        <div class="packs-panel p-rules-col">${tg.rulesHTML()}</div>`;
     } else box.innerHTML = `<div class="panel settings-panel"><h3>${esc(t('settings'))}</h3>
       <div class="settings-grid">
       <div class="setting"><div class="s-label"><b>${esc(t('scoreToWin'))}</b></div>${stepper('scoreToWin', 1, 30)}</div>
@@ -960,12 +963,13 @@ function Lobby() {
     const bKey = `${isPres && isHost}:${botCount}:${state.players.length}:${getLang()}`;
     if (bots.dataset.k !== bKey) {
       bots.dataset.k = bKey;
-      bots.innerHTML = isPres && isHost ? `<button class="btn small" data-addbot ${state.players.length >= state.settings.maxPlayers ? 'disabled' : ''}>🤖 ${esc(t(T.add))}</button>
-        ${botCount ? `<button class="btn small ghost danger" data-rmbot>${esc(t(T.rm))}</button>` : ''}` : '';
-      $('[data-addbot]', bots)?.addEventListener('click', () => act(`${T.bot}:addBot`));
+      bots.innerHTML = isPres && isHost ? `<button class="btn small" data-addbot ${state.players.length >= state.settings.maxPlayers ? 'disabled' : ''}>🤖 ${esc(t('p_addBot'))}</button>
+        ${botCount ? `<button class="btn small ghost danger" data-rmbot>${esc(t('p_removeBot'))}</button>` : ''}` : '';
+      const botEv = tg?.botEvents || { add: 'pres:addBot', remove: 'pres:removeBot' };
+      $('[data-addbot]', bots)?.addEventListener('click', () => act(botEv.add));
       $('[data-rmbot]', bots)?.addEventListener('click', () => {
         const last = [...state.players].reverse().find((p) => p.isBot || p.sim);
-        if (last) act(`${T.bot}:removeBot`, { playerId: last.id });
+        if (last) act(botEv.remove, { playerId: last.id });
       });
     }
     const scr = $('#screens', el);
@@ -979,14 +983,14 @@ function Lobby() {
     const key = JSON.stringify([state.settings, isHost, !!ui.packs, getLang()]);
     if (key !== lastSettingsKey) { lastSettingsKey = key; renderSettings(); }
     const humans = state.players.filter((p) => !p.isBot).length;
-    const enough = isPres ? state.players.length >= T.min : humans + (state.settings.rando ? 1 : 0) >= 3;
+    const enough = isPres ? state.players.length >= (tg.minPlayers || 3) : humans + (state.settings.rando ? 1 : 0) >= 3;
     const actions = $('#actions', el);
     const aKey = `${isHost}:${enough}`;
     if (actions.dataset.k !== aKey) {
       actions.dataset.k = aKey;
       actions.innerHTML = isHost
         ? `<button class="btn primary block ${enough ? 'pulse' : ''}" id="start" ${enough ? '' : 'disabled'}>${esc(t('startGame'))}</button>
-           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t(isPres ? T.need : 'needPlayers'))}</div>`}`
+           ${enough ? '' : `<div class="center muted" style="font-size:13px;font-weight:600">${esc(t(tg?.minPlayers === 2 ? 'l_needPlayers' : isPres ? 'p_needPlayers' : 'needPlayers'))}</div>`}`
         : `<div class="status center"><span class="waiting-dots">${esc(t('waitingHost'))}</span></div>`;
       const st = $('#start', actions);
       if (st) st.onclick = () => act('game:start');

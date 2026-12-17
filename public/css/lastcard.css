@@ -1,0 +1,143 @@
+/* ---------- Last Card (public/js/lastcard.js) ---------- */
+/* Shares the table, seats and results layout with President (president.css). */
+
+/* The four colors, and the dark wild card. */
+.c-R { --c: #e8364f; --c2: #b81f37; }
+.c-Y { --c: #f6b912; --c2: #d48f00; }
+.c-G { --c: #22a95f; --c2: #137a42; }
+.c-B { --c: #2f6fe0; --c2: #1a4fb4; }
+.c-W { --c: #23232c; --c2: #111116; }
+
+/* A card: a colored face with soft diagonal bands, a white frame, a rounded tile in the middle
+   holding the number or symbol, and corner indexes. --w sets the size. */
+.lc {
+  --w: 64px;
+  position: relative; width: var(--w); aspect-ratio: 5 / 7.4; flex: none; border-radius: calc(var(--w) * .13);
+  background:
+    repeating-linear-gradient(135deg, rgba(255, 255, 255, .09) 0 calc(var(--w) * .09), transparent calc(var(--w) * .09) calc(var(--w) * .18)),
+    linear-gradient(165deg, var(--c), var(--c2));
+  border: calc(var(--w) * .05) solid #fff; box-shadow: 0 4px 12px rgba(0, 0, 0, .45);
+  color: #fff; user-select: none; overflow: hidden; font-weight: 900;
+}
+.lc svg { width: 1em; height: 1em; display: block; }
+.lc-i { position: absolute; left: calc(var(--w) * .07); top: calc(var(--w) * .05); font-size: calc(var(--w) * .2); line-height: 1; text-shadow: 0 1px 2px rgba(0, 0, 0, .35); }
+.lc-i b { letter-spacing: -.04em; }
+.lc-i2 { left: auto; top: auto; right: calc(var(--w) * .07); bottom: calc(var(--w) * .05); transform: rotate(180deg); }
+.lc-i.u b, .lc-face.u b { text-decoration: underline; text-underline-offset: .08em; text-decoration-thickness: .06em; }
+.lc-tile {
+  position: absolute; left: 50%; top: 50%; width: 62%; aspect-ratio: 1; translate: -50% -50%; rotate: 45deg;
+  border-radius: 26%; background: #fff; box-shadow: 0 2px 0 rgba(0, 0, 0, .18), inset 0 0 0 calc(var(--w) * .025) rgba(0, 0, 0, .06);
+  display: grid; place-items: center;
+}
+.lc-face { rotate: -45deg; color: var(--c); font-size: calc(var(--w) * .38); line-height: 1; display: grid; place-items: center; }
+.lc-face b { letter-spacing: -.05em; text-shadow: 0 2px 0 rgba(0, 0, 0, .12); }
+.lc-face svg { width: 1.05em; height: 1.05em; }
+
+/* Wilds: a dark card whose tile is split into the four colors. */
+.lc.wild .lc-tile { background: conic-gradient(from 45deg, #e8364f 0 25%, #f6b912 0 50%, #22a95f 0 75%, #2f6fe0 0); }
+.lc.wild .lc-face { color: #fff; text-shadow: 0 2px 4px rgba(0, 0, 0, .5); }
+.lc.wild .lc-face b { text-shadow: 0 2px 4px rgba(0, 0, 0, .55); }
+/* A wild on the pile shows the color that was picked as its frame. */
+.lc.wild[class*="pick-"] { box-shadow: 0 0 0 calc(var(--w) * .05) var(--pick), 0 0 calc(var(--w) * .4) var(--pick), 0 4px 12px rgba(0, 0, 0, .45); }
+.lc.pick-R { --pick: #e8364f; } .lc.pick-Y { --pick: #f6b912; } .lc.pick-G { --pick: #22a95f; } .lc.pick-B { --pick: #2f6fe0; }
+
+.lc.back {
+  background:
+    radial-gradient(circle at 50% 50%, rgba(255, 255, 255, .14) 0 28%, transparent 29%),
+    conic-gradient(from 45deg, #e8364f 0 25%, #f6b912 0 50%, #22a95f 0 75%, #2f6fe0 0);
+  display: grid; place-items: center;
+}
+.lc.back::before { content: ''; position: absolute; inset: 14%; border-radius: calc(var(--w) * .1); background: #17171d; rotate: 0deg; }
+.lc-back-mark {
+  position: relative; rotate: -24deg; color: #fff; font-size: calc(var(--w) * .17); line-height: .95; text-align: center; letter-spacing: -.02em;
+  text-transform: uppercase; text-shadow: 0 2px 0 #e8364f, 0 4px 0 rgba(0, 0, 0, .3); max-width: 70%;
+}
+.lc.mini { --w: 22px; border-width: 1.5px; border-radius: 4px; box-shadow: none; }
+.lc.mini .lc-i { display: none; }
+
+/* The table: deck on the left, the pile in the middle, the color in play glows around it. */
+.lc-table { position: relative; --glow: transparent; transition: box-shadow .5s; overflow: hidden; }
+.lc-table[data-color="R"] { --glow: #e8364f; } .lc-table[data-color="Y"] { --glow: #f6b912; }
+.lc-table[data-color="G"] { --glow: #22a95f; } .lc-table[data-color="B"] { --glow: #2f6fe0; }
+.lc-table { box-shadow: inset 0 0 0 6px #3a2618, inset 0 0 0 8px #5b3c26, inset 0 0 60px color-mix(in srgb, var(--glow) 45%, transparent), inset 0 12px 40px rgba(0, 0, 0, .45), 0 18px 40px rgba(0, 0, 0, .45), 0 0 40px color-mix(in srgb, var(--glow) 35%, transparent); }
+.lc-piles { display: flex; align-items: center; justify-content: center; gap: clamp(20px, 7vw, 60px); position: relative; z-index: 1; }
+.lc-deck { position: relative; border: 0; background: none; padding: 0; width: clamp(56px, 15vw, 84px); aspect-ratio: 5 / 7.4; cursor: default; }
+.lc-deck .lc { --w: clamp(56px, 15vw, 84px); position: absolute; inset: 0; }
+.lc-deck .lc.d2 { translate: 4px -4px; z-index: -1; filter: brightness(.7); }
+.lc-deck small { position: absolute; bottom: -22px; left: 0; right: 0; text-align: center; color: #d6eee2; font-weight: 800; font-size: 12px; }
+.lc-deck.can { cursor: pointer; }
+.lc-deck.can .lc:first-child { animation: lcNudge 1.6s ease-in-out infinite; box-shadow: 0 0 0 3px var(--accent), 0 8px 24px rgba(0, 0, 0, .5); }
+@keyframes lcNudge { 50% { translate: 0 -6px; } }
+.lc-pile { position: relative; display: grid; place-items: center; min-height: 130px; }
+.lc-pile > .lc, .lc-under { grid-area: 1 / 1; }
+.lc-pile > .lc { --w: clamp(72px, 19vw, 104px); rotate: -4deg; z-index: 2; }
+.lc-under .lc { --w: clamp(72px, 19vw, 104px); rotate: 7deg; filter: brightness(.55); }
+.lc-pile > .lc.lc-in { animation: lcIn .45s var(--ease) both; }
+@keyframes lcIn { from { transform: translateY(90px) scale(.7) rotate(18deg); opacity: 0; } }
+.lc-swatch { position: absolute; right: -18px; top: -10px; z-index: 3; padding: 2px 9px; border-radius: 999px; background: var(--c); color: #fff; font-weight: 900; font-size: 11.5px; box-shadow: 0 2px 8px rgba(0, 0, 0, .4); border: 2px solid #fff; }
+.lc-by { position: absolute; bottom: -20px; left: 0; right: 0; text-align: center; color: #e7f6ee; font-weight: 800; font-size: 12.5px; text-shadow: 0 1px 2px rgba(0, 0, 0, .6); white-space: nowrap; }
+.lc-table .p-msg { margin-top: 14px; position: relative; z-index: 1; }
+
+/* Which way play goes: two arcs turning around the table. */
+.lc-dir { position: absolute; left: 50%; top: 50%; height: calc(100% - 24px); aspect-ratio: 1; translate: -50% -50%; border-radius: 50%; border: 3px dashed rgba(255, 255, 255, .13); pointer-events: none; }
+.lc-dir::before, .lc-dir::after { content: '➤'; position: absolute; color: rgba(255, 255, 255, .35); font-size: 18px; }
+.lc-dir::before { top: -13px; left: 50%; }
+.lc-dir::after { bottom: -13px; left: 50%; rotate: 180deg; }
+.lc-dir.cw { animation: lcSpin 14s linear infinite; }
+.lc-dir.ccw { animation: lcSpin 14s linear infinite reverse; }
+.lc-dir.ccw::before { rotate: 180deg; } .lc-dir.ccw::after { rotate: 0deg; }
+@keyframes lcSpin { to { rotate: 360deg; } }
+body.fx-calm .lc-dir { animation: none; }
+
+/* Seats: badges for "Last card!" and a player who forgot to call it. */
+.lc-mini i { background: conic-gradient(from 45deg, #e8364f 0 25%, #f6b912 0 50%, #22a95f 0 75%, #2f6fe0 0) !important; }
+.lc-badge { display: inline-block; font-size: 10.5px; font-weight: 900; padding: 1px 6px; border-radius: 6px; margin-top: 2px; width: fit-content; white-space: nowrap; }
+.lc-badge.called { background: var(--accent); color: #111; animation: pop .4s var(--ease) both; }
+.lc-badge.exposed { background: var(--bad, #e8364f); color: #fff; }
+.p-seat.lc-exposed { box-shadow: 0 0 0 2px #e8364f, 0 0 22px rgba(232, 54, 79, .45); animation: lcWobble .6s ease-in-out infinite alternate; }
+@keyframes lcWobble { to { transform: rotate(1.2deg) translateY(-1px); } }
+.lc-catch { border: 0; border-radius: 10px; padding: 6px 10px; font-weight: 900; font-size: 12.5px; background: #e8364f; color: #fff; cursor: pointer; animation: pop .35s var(--ease) both; }
+
+/* Your hand. */
+.lc-hand .lc { --w: clamp(62px, 17vw, 96px); margin-left: var(--ov); cursor: pointer; transition: transform .22s var(--ease), filter .2s, box-shadow .2s; }
+.lc-hand .lc:first-child { margin-left: 0; }
+.lc-hand .lc.deal { animation: handDeal .5s var(--ease) both; animation-delay: calc(var(--d) * .035s); }
+.lc-hand .lc.ok { transform: translateY(-8px); }
+.lc-hand .lc.selected { transform: translateY(-24px); box-shadow: 0 0 0 3px var(--accent), 0 14px 30px rgba(0, 0, 0, .55); z-index: 2; }
+.lc-hand .lc.dim { filter: brightness(.45) saturate(.6); }
+.lc-hand .lc.new { box-shadow: 0 0 0 3px var(--good), 0 4px 12px rgba(0, 0, 0, .45); }
+.lc-hand .lc.fly { animation: flyUp .5s var(--ease-out) forwards; pointer-events: none; }
+@media (hover: hover) { .lc-hand .lc.ok:hover:not(.selected) { transform: translateY(-14px); } }
+
+.lc-call { background: var(--accent); color: #111; border-color: var(--accent); animation: lcPulse 1s ease-in-out infinite; }
+.lc-catch-big { background: #e8364f; color: #fff; border-color: #e8364f; animation: lcPulse .8s ease-in-out infinite; }
+@keyframes lcPulse { 50% { transform: scale(1.06); } }
+body.fx-calm .lc-call, body.fx-calm .lc-catch-big { animation: none; }
+
+/* The color picker for wilds. */
+.lc-colors { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.lc-col { border: 3px solid #fff; border-radius: 16px; padding: 22px 10px; font-weight: 900; font-size: 17px; color: #fff; cursor: pointer; background: linear-gradient(165deg, var(--c), var(--c2)); text-shadow: 0 1px 2px rgba(0, 0, 0, .4); transition: transform .15s var(--ease); }
+.lc-col:active { transform: scale(.95); }
+
+/* Results: the cards left in each hand. */
+.lc-results .lc-win .pts { font-size: 18px; }
+.lc-left { display: flex; gap: 2px; flex-wrap: wrap; justify-content: flex-end; max-width: 55%; }
+.lc-left i { font-style: normal; font-weight: 800; color: var(--muted); font-size: 12px; align-self: center; }
+
+/* Home: the fan. */
+.fan.lc-fan .lc { position: absolute; left: 50%; top: 20px; --w: 116px; margin-left: -58px; transform-origin: 50% 120%; }
+.fan.lc-fan .lc:nth-child(1) { animation: fan1 1s var(--ease) both .1s, float 6s ease-in-out infinite 1.1s; }
+.fan.lc-fan .lc:nth-child(2) { animation: fan2 1s var(--ease) both .2s, float 6s ease-in-out infinite 1.8s; }
+.fan.lc-fan .lc:nth-child(3) { animation: fan3 1s var(--ease) both .3s, float 6s ease-in-out infinite 2.4s; }
+
+@media (min-width: 900px) {
+  .lc-pile > .lc, .lc-under .lc { --w: 112px; }
+  .lc-hand .lc { --w: 100px; }
+}
+
+/* The TV screen. */
+.lc-tv .lc-pile > .lc, .lc-tv .lc-under .lc { --w: 17vmin; }
+.lc-tv .lc-deck, .lc-tv .lc-deck .lc { --w: 13vmin; width: 13vmin; }
+.lc-tv .lc-swatch { font-size: 2vmin; }
+.lc-tv .lc-by { font-size: 2.2vmin; bottom: -3.4vmin; }
+.lc-tv .lc-badge { font-size: 1.8vmin; }
