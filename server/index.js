@@ -1,6 +1,7 @@
 const fs = require('fs');
 const crypto = require('crypto');
 const path = require('path');
+if (!require('./boot').ready(process.env.DATA_DIR || path.join(__dirname, '..', 'data'))) process.exit(0);
 const http = require('http');
 const express = require('express');
 const { Server } = require('socket.io');
