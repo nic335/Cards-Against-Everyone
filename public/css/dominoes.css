@@ -201,14 +201,13 @@
 
 @media (min-width: 900px) {
   .d-hand { --s: 46px; gap: 10px; }
-  .d-table { min-height: 280px; padding: 28px 22px 18px; }
   .d-res-tiles { --s: 17px; }
 }
 
 /* The TV screen: no hand, everything bigger. */
 .d-tv { max-width: none; }
-.d-tv .d-table { max-width: 1500px; min-height: 52vmin; padding: 4vmin 3vmin 2.5vmin; }
-.d-tv .d-view { height: 38vmin; cursor: default; }
+.d-tv .d-table { padding: 2vmin 0 1.5vmin; }
+.d-tv .d-view { cursor: default; }
 .d-tv .d-zoom, .d-tv .d-zoom-hint { display: none; }
 .d-tv .d-seat .avatar { width: 5vmin; height: 5vmin; font-size: 2.4vmin; }
 .d-tv .d-seat-txt b { font-size: 2.4vmin; max-width: none; }
@@ -286,19 +285,18 @@
 .d-results .cf-pen { color: var(--bad, #ff6b6b); }
 .d-results .cf-pen-how { font-size: 12.5px; margin: 8px 0 0; }
 
-/* Phones: the felt is the whole screen and the board takes all the room left between the seats
-   and the hand (the framed table stays on bigger screens and on the TV). */
-@media (max-width: 699px) {
-  .d-screen:not(.d-tv) {
-    background: radial-gradient(ellipse at 50% 35%, #1f6b46 0%, #14513a 55%, #0d3826 100%);
-    min-height: 100dvh; gap: 6px;
-  }
-  .d-screen:not(.d-tv) .d-table {
-    flex: 1 1 auto; margin: 0 -16px; width: auto; max-width: none; border-radius: 0; box-shadow: none; background: none;
-    padding: 6px 0 8px; justify-content: flex-start;
-  }
-  .d-screen:not(.d-tv) .d-table.has-bone { padding-top: 34px; }
-  .d-screen:not(.d-tv) .d-view { flex: 1 1 auto; height: auto; min-height: 220px; border-radius: 0; }
-  .d-screen:not(.d-tv) .d-hand-area { background: linear-gradient(rgba(13, 56, 38, 0), rgba(9, 38, 26, .96) 22%); }
-  .d-screen:not(.d-tv) .d-seat { background: rgba(0, 0, 0, .28); border-color: rgba(255, 255, 255, .12); }
+/* Every screen (phone, computer, TV): the felt is the whole screen and the board takes all the
+   room left between the seats and the hand, in every way to play. */
+.d-screen { max-width: none; }
+.d-screen {
+  background: radial-gradient(ellipse at 50% 35%, #1f6b46 0%, #14513a 55%, #0d3826 100%);
+  min-height: 100dvh; gap: 6px;
 }
+.d-screen .d-table {
+  flex: 1 1 auto; margin: 0 -16px; width: auto; max-width: none; border-radius: 0; box-shadow: none; background: none;
+  padding: 6px 0 8px; justify-content: flex-start;
+}
+.d-screen .d-table.has-bone { padding-top: 34px; }
+.d-screen .d-view { flex: 1 1 auto; height: auto; min-height: 220px; border-radius: 0; }
+.d-screen .d-hand-area { background: linear-gradient(rgba(13, 56, 38, 0), rgba(9, 38, 26, .96) 22%); }
+.d-screen .d-seat { background: rgba(0, 0, 0, .28); border-color: rgba(255, 255, 255, .12); }
